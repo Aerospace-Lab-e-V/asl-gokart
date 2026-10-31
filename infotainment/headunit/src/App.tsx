@@ -23,7 +23,7 @@ import AdminUnlockPage from "./pages/settings/admin-unlock";
 import DrivetrainPage from "./pages/settings/drivetrain";
 import SystemPage from "./pages/settings/system";
 import AppUpdatePage from "./pages/settings/app-update";
-import { useSession } from "@/stores/session";
+import { setDriveStylePickerOpen, useSession } from "@/stores/session";
 import { Toaster } from "@/components/ui/sonner"
 import { ErrorBoundary } from "@/components/shared/error-boundary";
 import { BuildWatermark } from "@/components/shared/build-watermark";
@@ -54,6 +54,8 @@ function MainAppContent() {
             Icon: Gauge,
             label: "Drive",
             linkTo: "/",
+            // Tapping Drive again picks the drive style.
+            onReselect: () => setDriveStylePickerOpen(true),
         },
         {
             Icon: LifeBuoy,
