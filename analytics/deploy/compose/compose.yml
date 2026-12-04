@@ -6,10 +6,10 @@ name: kart-analytics
 
 services:
   mosquitto:
-    image: eclipse-mosquitto:2.0.22
+    image: eclipse-mosquitto:2.0.23
 
   timescaledb:
-    image: timescale/timescaledb:2.30.2-pg17
+    image: timescale/timescaledb:2.32.1-pg17
     environment:
       POSTGRES_DB: telemetry
       TS_TUNE_MAX_CONNS: "50"
