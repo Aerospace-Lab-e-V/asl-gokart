@@ -1,0 +1,57 @@
+# Dependency updates for the analytics stack only: it is the public-facing part of the repo.
+version: 2
+
+updates:
+    # Rust workspace
+    - package-ecosystem: cargo
+      directory: /analytics
+      schedule:
+          interval: weekly
+      labels: [analytics]
+      commit-message:
+          prefix: chore(analytics)
+      groups:
+          cargo-minor-patch:
+              update-types: [minor, patch]
+
+    # Pit wall web app
+    - package-ecosystem: bun
+      directory: /analytics/web/pit-wall
+      schedule:
+          interval: weekly
+      labels: [analytics]
+      commit-message:
+          prefix: chore(analytics)
+      groups:
+          pit-wall-minor-patch:
+              update-types: [minor, patch]
+
+    # Base images of the service and pit wall Dockerfiles
+    - package-ecosystem: docker
+      directories:
+          - /analytics/crates/enroll
+          - /analytics/crates/ingest
+          - /analytics/crates/kart-agent
+          - /analytics/crates/kart-sim
+          - /analytics/crates/pit-api
+          - /analytics/web/pit-wall
+      schedule:
+          interval: weekly
+      labels: [analytics]
+      commit-message:
+          prefix: chore(analytics)
+      groups:
+          docker-minor-patch:
+              update-types: [minor, patch]
+
+    # Third-party images in the compose files (Mosquitto, TimescaleDB, Grafana)
+    - package-ecosystem: docker-compose
+      directory: /analytics/deploy/compose
+      schedule:
+          interval: weekly
+      labels: [analytics]
+      commit-message:
+          prefix: chore(analytics)
+      groups:
+          compose-minor-patch:
+              update-types: [minor, patch]
