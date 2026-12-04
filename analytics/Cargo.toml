@@ -34,7 +34,7 @@ clap = { version = "4", features = ["derive", "env"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 libc = "0.2"
 # zstd only: lz4 would add a second C library to cross-compile.
-mcap = { version = "0.25", default-features = false, features = ["zstd"] }
+mcap = { version = "0.26", default-features = false, features = ["zstd"] }
 # Only the sentences the GPS provider reads (kart-agent/src/gps).
 nmea = { version = "0.8", default-features = false, features = ["std", "GGA", "GSA", "RMC", "TXT"] }
 prost = "0.14"
