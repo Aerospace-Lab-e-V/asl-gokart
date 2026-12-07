@@ -10,3 +10,6 @@ Dieses Mono-Repo enthält alle Dateien, die für das Go-Kart Projekt des Aerospa
 
 ## Thanks to
 - [icons8.com](https://icons8.com) for providing some of the icons used in the infotainment UI
+
+## Lizenz
+MIT, siehe [LICENSE](LICENSE). Ausgenommen sind Drittinhalte wie die icons8-Icons, für die deren eigene Bedingungen gelten.
