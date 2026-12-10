@@ -3,7 +3,7 @@
 # Development only (compose profile "sero"). On the kart, the agent is a systemd
 # service from the headunit package.
 
-FROM rust:1.99-slim-trixie AS build
+FROM rust:1.100-slim-trixie AS build
 # sero-sys compiles a C++ shim.
 RUN apt-get update && apt-get install -y --no-install-recommends g++ && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
