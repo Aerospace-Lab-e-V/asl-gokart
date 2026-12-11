@@ -11,7 +11,7 @@ enroll-proto.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 clap.workspace = true
-getrandom = "0.3"
+getrandom = "0.4"
 rcgen = { workspace = true, features = ["x509-parser"] }
 reqwest.workspace = true
 rumqttc.workspace = true
