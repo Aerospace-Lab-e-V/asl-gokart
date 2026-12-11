@@ -36,7 +36,9 @@ public:
                 model_.set_brake(len > 0 ? payload[0] != 0 : !model_.brake());
                 return sero::ReturnCode::E_OK;
             case C::ZC_LIGHTS_REVERSE_ID:
-                model_.set_reverse(len > 0 ? payload[0] != 0 : !model_.reverse());
+                // The manual switch; toggling follows what is lit, so it cannot
+                // put the lights out while the kart is in reverse.
+                model_.set_reverse_manual(len > 0 ? payload[0] != 0 : !model_.reverse());
                 return sero::ReturnCode::E_OK;
             case C::ZC_LIGHTS_DRL_ID:
                 model_.set_drl(len > 0 ? payload[0] != 0 : !model_.drl());
