@@ -4,6 +4,7 @@
 #include <sero.hpp>
 #include <udp_transport_esp32.hpp>
 #include <config.hpp>
+#include <core/motor_link.hpp>
 #include <high_beam_controller.hpp>
 #include <hw/event_outbox.hpp>
 #include <hw/front_lights_controller.hpp>
@@ -12,7 +13,7 @@
 #include <hw/settings_store.hpp>
 #include <lights_service.hpp>
 
-const char* FIRMWARE_VERSION = "0.3.0";
+const char* FIRMWARE_VERSION = "0.3.1";
 
 // --- Type Aliases -----------------------------------------------
 
@@ -34,53 +35,49 @@ static RearLightBarController rear_light_bar(model, Esp32HwConfig::LED_PIN_ARGB_
 static HighBeamController high_beams;
 
 // --- zc_motor telemetry -----------------------------------------
-// Reverse lights follow the Kelly controllers, and the welcome is cancelled /
-// refused while the kart moves. Only changes are applied, so the headunit's
-// reverse switch still works in between. Without telemetry (zc_motor silent or
-// lost) the reverse lights go off and the kart no longer counts as moving.
+// The reverse gear (both Kelly controllers in reverse) drives the reverse lights,
+// together with the headunit's manual switch (see LightsModel). Moving cancels /
+// refuses the welcome. Timing and debounce: core/motor_link.hpp. Without
+// telemetry (zc_motor silent or lost) the gear counts as not reverse and the kart
+// as not moving.
 
 class MotorTelemetryHandler : public sero::IEventHandler<MotorTelemetryHandler> {
 public:
     void impl_on_event(uint16_t /*service_id*/, uint16_t event_id, const uint8_t* payload, std::size_t len) {
         using C = Esp32ServiceConfig;
         if (event_id != C::ZC_MOTOR_EVENT_RPM_ID || len < C::ZC_MOTOR_EVENT_RPM_PAYLOAD_SIZE) return;
-        last_event_ms_ = millis();
-        apply_reverse(payload[C::ZC_MOTOR_EVENT_REVERSE_INDEX] != 0);
+        const uint32_t now = millis();
+        if (link_.on_sample(payload[C::ZC_MOTOR_EVENT_REVERSE_INDEX] != 0, now)) {
+            model.set_reverse_gear(link_.reverse());
+            Serial.printf("[motor] Kelly reverse %s\n", link_.reverse() ? "ON" : "OFF");
+        }
 
         const uint16_t left  = rpm_at(payload, C::ZC_MOTOR_EVENT_LEFT_RPM_INDEX);
         const uint16_t right = rpm_at(payload, C::ZC_MOTOR_EVENT_RIGHT_RPM_INDEX);
-        model.set_moving(left > C::ZC_MOTOR_MOVING_RPM || right > C::ZC_MOTOR_MOVING_RPM, last_event_ms_);
+        model.set_moving(left > C::ZC_MOTOR_MOVING_RPM || right > C::ZC_MOTOR_MOVING_RPM, now);
     }
 
     /// Call every loop; forgets the motor state once zc_motor has been silent too long.
     void check_timeout(uint32_t now) {
-        if (known_ && now - last_event_ms_ >= Esp32ServiceConfig::ZC_MOTOR_REVERSE_TIMEOUT_MS) {
-            Serial.println("[motor] No telemetry, reverse lights off");
-            on_lost();
-        }
+        if (!link_.check_timeout(now)) return;
+        Serial.println("[motor] No telemetry, reverse gear off");
+        apply_lost(now);
     }
 
     void on_lost() {
-        if (reverse_) model.set_reverse(false);
-        model.set_moving(false, millis());
-        known_ = false;
-        reverse_ = false;
+        link_.forget();
+        apply_lost(millis());
     }
 
 private:
     static uint16_t rpm_at(const uint8_t* p, std::size_t i) { return static_cast<uint16_t>(p[i] << 8 | p[i + 1]); }
 
-    void apply_reverse(bool reverse) {
-        if (known_ && reverse == reverse_) return;
-        known_   = true;
-        reverse_ = reverse;
-        model.set_reverse(reverse);
-        Serial.printf("[motor] Kelly reverse %s\n", reverse ? "ON" : "OFF");
+    static void apply_lost(uint32_t now) {
+        model.set_reverse_gear(false);
+        model.set_moving(false, now);
     }
 
-    bool     known_         = false;
-    bool     reverse_       = false;
-    uint32_t last_event_ms_ = 0;
+    MotorLink link_;
 };
 
 static MotorTelemetryHandler motor_telemetry;

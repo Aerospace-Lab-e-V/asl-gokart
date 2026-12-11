@@ -49,7 +49,8 @@ struct Esp32ServiceConfig {
     static constexpr uint16_t ZC_LIGHTS_HAZARD_ID            = 0x0004;  // toggle hazard lights
     static constexpr uint16_t ZC_LIGHTS_HIGH_BEAMS_ID        = 0x0006;  // [] toggle | [on]
     static constexpr uint16_t ZC_LIGHTS_BRAKE_ID             = 0x0007;  // [] toggle | [on]
-    static constexpr uint16_t ZC_LIGHTS_REVERSE_ID           = 0x0008;  // [] toggle | [on]
+    static constexpr uint16_t ZC_LIGHTS_REVERSE_ID           = 0x0008;  // [] toggle | [on]; manual switch, ORed
+                                                                        // with the gear from zc_motor
     static constexpr uint16_t ZC_LIGHTS_DRL_ID               = 0x0009;  // [] toggle | [on]
     static constexpr uint16_t ZC_LIGHTS_WELCOME_ID           = 0x000A;  // play the welcome now; E_NOT_READY when
                                                                         // brake/reverse/turn is on or the kart moves
@@ -90,9 +91,7 @@ struct Esp32ServiceConfig {
     // Above this rpm on either side the kart counts as moving: the welcome is cancelled
     // and cannot be started.
     static constexpr uint16_t    ZC_MOTOR_MOVING_RPM             = 30;
-    // zc_motor notifies every 100 ms; without a notification for this long the reverse lights go
-    // off and the kart no longer counts as moving
-    static constexpr uint32_t    ZC_MOTOR_REVERSE_TIMEOUT_MS     = 1000;
+    // Telemetry timeout and the reverse off delay: MotorLinkTiming in core/motor_link.hpp.
 };
 
 // ── Hardware Pin Assignments ────────────────────────────────────

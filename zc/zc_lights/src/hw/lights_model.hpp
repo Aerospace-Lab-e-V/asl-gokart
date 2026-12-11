@@ -52,12 +52,17 @@ public:
     void set_drl(bool on)  { set_flag(s_.drl, on, EV_DRL, false); }
     void set_tail(bool on) { set_flag(s_.tail, on, EV_TAIL, false); }
     void set_brake(bool on) { set_flag(s_.brake, on, EV_BRAKE, on); }
-    void set_reverse(bool on) { set_flag(s_.reverse, on, EV_REVERSE, on); }
+
+    /// Reverse light = gear in reverse OR the manual switch, like a car whose
+    /// reverse lights follow the gearbox. The two sources never overwrite each
+    /// other: the switch cannot put them out while the kart is in reverse.
+    void set_reverse_gear(bool on)   { set_reverse_source(reverse_gear_, on); }    ///< zc_motor
+    void set_reverse_manual(bool on) { set_reverse_source(reverse_manual_, on); }  ///< headunit switch
 
     bool drl() const { Lock l(mutex_); return s_.drl; }
     bool tail() const { Lock l(mutex_); return s_.tail; }
     bool brake() const { Lock l(mutex_); return s_.brake; }
-    bool reverse() const { Lock l(mutex_); return s_.reverse; }
+    bool reverse() const { Lock l(mutex_); return s_.reverse; }  ///< lit, from either source
 
     /// Indicator state machine: hazard overrides, left/right are ignored during hazard.
     void toggle_left()   { toggle_turn(BlinkerState::LEFT); }
@@ -172,6 +177,8 @@ private:
     Snapshot          s_;
     TaskHandle_t      front_task_ = nullptr;
     TaskHandle_t      rear_task_  = nullptr;
+    bool              reverse_gear_   = false;  ///< guarded by mutex_; s_.reverse is the OR
+    bool              reverse_manual_ = false;
 
     void notify() const {
         if (front_task_) xTaskNotify(front_task_, 0, eNoAction);
@@ -193,6 +200,19 @@ private:
             if (cancels_welcome) cancel_locked(millis());
         }
         outbox_.mark(bit);
+        notify();
+    }
+
+    void set_reverse_source(bool& source, bool on) {
+        {
+            Lock l(mutex_);
+            source = on;
+            const bool lit = reverse_gear_ || reverse_manual_;
+            if (s_.reverse == lit) return;
+            s_.reverse = lit;
+            if (lit) cancel_locked(millis());
+        }
+        outbox_.mark(EV_REVERSE);
         notify();
     }
 
