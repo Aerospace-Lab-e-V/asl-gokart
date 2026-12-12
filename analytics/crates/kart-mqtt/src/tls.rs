@@ -12,6 +12,10 @@ use rustls::{
     pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
 };
 
+// rustls 0.23.48 deprecated ring's provider because ring has no post-quantum key
+// exchange. The only provider that has one is aws-lc-rs, which is what we avoid (see
+// above), so we stay on ring until that trade-off changes.
+#[allow(deprecated)]
 pub fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
