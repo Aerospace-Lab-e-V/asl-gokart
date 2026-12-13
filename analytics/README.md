@@ -81,6 +81,7 @@ analytics/
 ├── web/
 │   ├── pit-wall/    # real-time live view (Bun, React, Vite)
 │   └── param-app/   # (placeholder) pit management UI, location to be planned
+├── maps/            # offline map packs for the headunit: areas.yaml → PMTiles on the `maps` GitHub release
 ├── db/migrations/   # TimescaleDB schema, hypertables, continuous aggregates
 ├── grafana/
 │   ├── dashboards/  # dashboard JSON (provisioned, read-only in prod)

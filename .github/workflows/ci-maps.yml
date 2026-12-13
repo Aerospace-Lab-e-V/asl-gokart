@@ -1,0 +1,80 @@
+# Maps
+# Checks the offline map pack renderer (analytics/maps) on PRs. On main, or when started by hand there,
+# it also renders every area in areas.yaml and replaces the files on the `maps` GitHub release, where
+# the headunit downloads them (Settings → Offline maps).
+
+name: Maps
+
+on:
+    pull_request:
+        paths:
+            - 'analytics/maps/**'
+            - '.github/workflows/ci-maps.yml'
+    push:
+        branches: [main]
+        paths:
+            - 'analytics/maps/**'
+            - '.github/workflows/ci-maps.yml'
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+defaults:
+    run:
+        working-directory: analytics/maps/render
+
+jobs:
+    check:
+        name: Map renderer
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: latest
+
+            - run: bun install --frozen-lockfile
+
+            - name: Typecheck
+              run: bun run typecheck
+
+            - name: Unit tests
+              run: bun test
+
+    publish:
+        name: Render and publish
+        needs: check
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write # the `maps` release
+        concurrency: maps-release
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: latest
+
+            - run: bun install --frozen-lockfile
+
+            - name: Install Chromium
+              run: bunx playwright-core install --with-deps chromium
+
+            - name: Render
+              run: bun run render
+
+            # index.json goes last: the headunit checks each pack against the sizes and hashes in it.
+            - name: Publish
+              working-directory: analytics/maps/out
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  GH_REPO: ${{ github.repository }}
+              run: |
+                  gh release view maps >/dev/null 2>&1 || gh release create maps --target main --latest=false \
+                      --title "Offline map packs" \
+                      --notes "Map areas for the headunit (Settings → Offline maps), replaced by the Maps workflow. Map data © OpenStreetMap contributors (ODbL), via OpenMapTiles and OpenFreeMap."
+                  gh release upload maps ./*.pmtiles --clobber
+                  gh release upload maps index.json --clobber
