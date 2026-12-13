@@ -77,7 +77,11 @@ headunit gets GPS from the agent.
 
 ### Who owns the upcoming features
 - **GPS map.** The data comes from the stream. The Pi 4 has no working WebGL, so MapLibre GL is out. Use an SVG/CSS
-  track map.
+  track map. Built as the Drive page's Map style: raster tiles moved with one CSS transform per frame. The tiles come
+  from offline map packs that CI renders (`analytics/maps`) and publishes on the repo's `maps` GitHub release; the
+  headunit downloads them on request, like its app updates. They do not go through the analytics server: the map data
+  is public, and the border Nginx admits karts outside the lab only to `/mqtt`
+  ([ADR-0004](0004-device-access-to-the-broker.md)).
 - **Lap times.** The agent subscribes to `kart/{id}/laps` while online and forwards each crossing as a `lap` event.
 - **Voice.** The media runs in the headunit renderer, using Chromium's WebRTC (Opus, echo cancellation, jitter buffer,
   device selection) and WHIP/WHEP to MediaMTX in the analytics stack. The Pi's PipeWire and Bluetooth audio live in the
