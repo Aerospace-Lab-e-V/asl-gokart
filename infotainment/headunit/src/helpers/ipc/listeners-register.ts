@@ -25,8 +25,9 @@ export default function registerListeners(mainWindow: BrowserWindow) {
     registerUpdaterListeners(mainWindow);
     registerKartAgentListeners(mainWindow);
     registerSignalIpc(mainWindow);
-    // Loopback: kart-agent's stream does not need the car network.
-    startAgentStream();
+    // Loopback: kart-agent's stream does not need the car network. With HEADUNIT_MOCK the mock kart sends
+    // the agent's signals (GPS) itself, so every signal keeps one writer.
+    if (!process.env.HEADUNIT_MOCK) startAgentStream();
 
     // ponytail: Defer network-bound services until car network interface is available
     waitForCarNetwork(mainWindow).then(() => {
