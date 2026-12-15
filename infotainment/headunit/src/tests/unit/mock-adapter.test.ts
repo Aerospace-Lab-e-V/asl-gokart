@@ -2,7 +2,7 @@ jest.mock("@asl-gokart/sero-node", () => ({ SeroRuntime: jest.fn() }));
 jest.mock("electron-log/main", () => ({ info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() }));
 jest.mock("@/helpers/ipc/hardware/network-config", () => ({ getBindAddress: () => "0.0.0.0" }));
 
-import { MockRuntime } from "@/main/adapters/mock";
+import { MockRuntime, TRACK_LENGTH_M, trackPosition } from "@/main/adapters/mock";
 import { handleEvent } from "@/main/adapters/sero";
 import { getFresh, resetSignalHub } from "@/main/signal-hub";
 import { resetDerive } from "@/main/derive";
@@ -17,7 +17,7 @@ afterEach(() => {
 function run(seconds: number, beforeTick?: (rt: MockRuntime, ms: number) => void) {
     const rt = new MockRuntime();
     rt.onServiceFound((service) => {
-        for (let event = 0x8001; event <= 0x8007; event++) rt.subscribeEvent(service, event, (s, e, p) => handleEvent(s, e, p));
+        for (let event = 0x8001; event <= 0x8009; event++) rt.subscribeEvent(service, event, (s, e, p) => handleEvent(s, e, p));
     });
     [1, 2, 3, 4].forEach((s) => rt.findService(s));
     const seen: Partial<Record<SignalName, number[]>> = {};
@@ -48,4 +48,64 @@ test("two laps drive the kart through every state", () => {
 test("hazard toggle blinks both sides and reads as hazard", () => {
     const seen = run(3, (rt, ms) => ms === 0 && rt.fireAndForget(0x0001, 0x0004));
     expect(seen["lights.hazard"]).toContain(1);
+});
+
+test("GPS searches for a fix first, then drives the loop", () => {
+    const rt = new MockRuntime();
+    const track: { lat: number; lon: number; heading?: number }[] = [];
+    const satellitesBeforeFix: number[] = [];
+    for (let ms = 0; ms <= 30_000; ms += 100) {
+        rt.process(ms);
+        const lat = getFresh("gps.lat");
+        if (lat === undefined) {
+            const sats = getFresh("gps.satellites");
+            if (sats !== undefined) satellitesBeforeFix.push(sats);
+            continue;
+        }
+        track.push({ lat, lon: getFresh("gps.lon")!, heading: getFresh("gps.heading") });
+    }
+
+    expect(getFresh("gps.fix")).toBe(3);
+    expect(satellitesBeforeFix.length).toBeGreaterThan(0);
+    expect(satellitesBeforeFix.at(-1)!).toBeGreaterThan(satellitesBeforeFix[0]);
+    // Moves once the driver pulls away, near Herrenberg.
+    expect(new Set(track.map((p) => `${p.lat},${p.lon}`)).size).toBeGreaterThan(20);
+    expect(track.every((p) => Math.abs(p.lat - 48.594) < 0.01 && Math.abs(p.lon - 8.866) < 0.01)).toBe(true);
+    expect(track.some((p) => p.heading !== undefined)).toBe(true);
+});
+
+test("the GPS loop is closed and its course follows each leg", () => {
+    const start = trackPosition(0);
+    expect(trackPosition(TRACK_LENGTH_M)).toEqual(start);
+    expect(trackPosition(-1).lat).toBeCloseTo(trackPosition(TRACK_LENGTH_M - 1).lat, 9);
+    // First leg runs due east, the last one due south back to the start.
+    expect(trackPosition(10).bearing).toBeCloseTo(90);
+    expect(trackPosition(10).lon).toBeGreaterThan(start.lon);
+    expect(trackPosition(TRACK_LENGTH_M - 10).bearing).toBeCloseTo(180);
+});
+
+test("zc_lights welcome settings: GET, SET and the playing pulse", async () => {
+    const rt = new MockRuntime();
+    rt.onServiceFound((service) => {
+        for (let event = 0x8001; event <= 0x8009; event++) rt.subscribeEvent(service, event, (s, e, p) => handleEvent(s, e, p));
+    });
+    [1, 2, 3, 4].forEach((s) => rt.findService(s));
+    rt.process(0);
+
+    const get = await rt.request(0x0001, 0x0010, Buffer.alloc(0));
+    expect(get.returnCode).toBe(0);
+    expect(get.payload[0]).toBe(1); // blob version
+
+    const set = await rt.request(0x0001, 0x000e, Buffer.from([0b0110, 0, 2, 1, 0]));
+    expect(set.returnCode).toBe(0);
+    expect(getFresh("lights.welcome_front")).toBe(2); // the config event
+    expect(getFresh("lights.welcome_rear")).toBe(1);
+
+    expect((await rt.request(0x0001, 0x000f, Buffer.from([1, 1, 0, 0, 255]))).returnCode).toBe(1); // wing: fixed colour
+
+    expect((await rt.request(0x0001, 0x000a, Buffer.alloc(0))).returnCode).toBe(0);
+    rt.process(100);
+    expect(getFresh("lights.welcome_playing")).toBe(1);
+    rt.process(100 + 4000); // sweep 1500 / cue 1100 + wing 1700 + settle 400 = 3200 ms
+    expect(getFresh("lights.welcome_playing")).toBe(0);
 });

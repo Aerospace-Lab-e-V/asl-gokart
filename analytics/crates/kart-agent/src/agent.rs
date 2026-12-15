@@ -13,7 +13,7 @@ use anyhow::{Context as _, Result, bail};
 use serde_json::json;
 use tokio::{
     net::TcpListener,
-    sync::{broadcast, mpsc, watch},
+    sync::{mpsc, watch},
 };
 use tracing::info;
 
@@ -22,11 +22,13 @@ use crate::{
     clock,
     config::{Loaded, Sources},
     gps,
+    identity::{Enrollment, Identity},
     log::{LogWriter, SessionInfo},
     pipeline::Pipeline,
     sero,
     session::Session,
     status::Shared,
+    stream::Tap,
     systemd,
 };
 
@@ -43,6 +45,7 @@ pub struct Context {
     pub session: Arc<Mutex<Session>>,
     pub started: Instant,
     pub allow_remote_api: bool,
+    pub enrollment: Arc<Enrollment>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +55,23 @@ pub enum Exit {
 }
 
 pub async fn run(ctx: &Context, loaded: Loaded) -> Result<Exit> {
-    let cfg = loaded.effective.clone();
+    let mut cfg = loaded.effective.clone();
+    // An enrolled kart is who its certificate says (ADR-0004), whatever kart_id is set.
+    let identity = match Identity::load(ctx.enrollment.dir()) {
+        Ok(id) => id,
+        Err(e) => {
+            tracing::warn!("ignoring the stored identity: {e:#}");
+            None
+        }
+    };
+    if let Some(id) = &identity {
+        cfg.kart_id = id.device_id.clone();
+    }
+    let extra_ca = cfg.server_ca().unwrap_or_else(|e| {
+        tracing::warn!("{e:#}");
+        None
+    });
+    let mut enrolled = ctx.enrollment.subscribe();
     let listen: SocketAddr = cfg
         .api
         .listen
@@ -72,21 +91,26 @@ pub async fn run(ctx: &Context, loaded: Loaded) -> Result<Exit> {
     });
 
     let (control_tx, mut control_rx) = mpsc::unbounded_channel();
+    let tap = Arc::new(Tap::default());
+    // Stops the API: its graceful shutdown and every open stream.
+    let (stop_api, mut api_stopped) = watch::channel(false);
     let api_state = Arc::new(ApiState {
         shared: ctx.shared.clone(),
         sources: ctx.sources.clone(),
         config: Mutex::new(loaded),
         control: control_tx,
         allow_remote: ctx.allow_remote_api,
+        tap: tap.clone(),
+        stop: api_stopped.clone(),
+        enrollment: ctx.enrollment.clone(),
     });
     let listener = TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding the API to {listen}"))?;
-    let (stop_api, api_stopped) = tokio::sync::oneshot::channel::<()>();
     let api = tokio::spawn(
         axum::serve(listener, api::router(api_state))
-            .with_graceful_shutdown(async {
-                let _ = api_stopped.await;
+            .with_graceful_shutdown(async move {
+                let _ = api_stopped.wait_for(|&stopped| stopped).await;
             })
             .into_future(),
     );
@@ -142,14 +166,15 @@ pub async fn run(ctx: &Context, loaded: Loaded) -> Result<Exit> {
         )
         .run(provider_stop),
     );
-    let (stream, _) = broadcast::channel(64);
     let pipeline = tokio::spawn(
         Pipeline {
             cfg: cfg.clone(),
             session: ctx.session.clone(),
             shared: ctx.shared.clone(),
             log: log.clone(),
-            stream,
+            tap,
+            identity,
+            extra_ca,
         }
         .run(samples_rx, live_rx),
     );
@@ -163,6 +188,10 @@ pub async fn run(ctx: &Context, loaded: Loaded) -> Result<Exit> {
     let exit = loop {
         tokio::select! {
             _ = &mut shutdown => break Exit::Stop,
+            Ok(()) = enrolled.changed() => {
+                info!("new identity, restarting the pipeline");
+                break Exit::Restart;
+            }
             Some(control) = control_rx.recv() => match control {
                 Control::Restart => break Exit::Restart,
                 Control::Live(enabled) => {
@@ -187,7 +216,7 @@ pub async fn run(ctx: &Context, loaded: Loaded) -> Result<Exit> {
     drop(log);
     let _ = tokio::task::spawn_blocking(move || writer.stop()).await;
 
-    let _ = stop_api.send(());
+    let _ = stop_api.send(true);
     let _ = api.await;
     Ok(exit)
 }

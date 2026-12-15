@@ -23,6 +23,21 @@ const ServiceStatusSchema = z.object({
     events: z.array(EventStatusSchema),
 });
 
+/** The kart's identity for the uplink (analytics ADR-0004); `GET /v1/enroll`. */
+export const EnrollmentSchema = z.object({
+    /** none, pending (waiting for an admin) or enrolled */
+    state: z.string(),
+    device_id: z.string().nullable(),
+    /** Unix seconds */
+    not_after_s: z.number().nullable(),
+    code: z.string().nullable(),
+    expires_at_s: z.number().nullable(),
+    requested_id: z.string().nullable(),
+    error: z.string().nullable(),
+});
+
+export type Enrollment = z.infer<typeof EnrollmentSchema>;
+
 export const AgentStatusSchema = z.object({
     agent: z.object({
         version: z.string(),
@@ -66,6 +81,8 @@ export const AgentStatusSchema = z.object({
         connected: z.boolean(),
         published: z.number(),
         dropped: z.number(),
+        /** Why the uplink is not connected. Missing from agents before ADR-0004. */
+        error: z.string().nullable().optional(),
     }),
     log: z.object({
         active_segment: z.string().nullable(),
@@ -75,6 +92,8 @@ export const AgentStatusSchema = z.object({
         write_errors: z.number(),
         last_error: z.string().nullable(),
     }),
+    /** Missing from agents before ADR-0004. */
+    enrollment: EnrollmentSchema.optional(),
 });
 
 export type AgentStatus = z.infer<typeof AgentStatusSchema>;
@@ -116,6 +135,16 @@ export type ConfigPatch = {
     sero?: Partial<{ interface: string | null; client_id: number | null; port: number | null }>;
     gps?: Partial<{ enabled: boolean | null; device: string | null }>;
 };
+
+/**
+ * Data of a `samples` event on `GET /v1/stream` (analytics/crates/kart-agent/src/stream.rs): one timestamp,
+ * values by catalog name. Contract test: src/tests/unit/agent-stream.test.ts.
+ */
+export const StreamSamplesSchema = z.object({
+    /** kart-agent's receive time, µs since the Unix epoch. */
+    t_us: z.number(),
+    samples: z.record(z.string(), z.number()),
+});
 
 /** What main pushes after each poll: the last status read (kept while unreachable) and why the last poll failed. */
 export interface AgentState {

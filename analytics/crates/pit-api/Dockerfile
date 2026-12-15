@@ -1,7 +1,7 @@
 # Build context: analytics/ (needs the workspace, incl. schema/)
 #   docker build -f crates/pit-api/Dockerfile .
 
-FROM rust:1.99-slim-trixie AS build
+FROM rust:1.100-slim-trixie AS build
 WORKDIR /src
 COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \

@@ -3,13 +3,19 @@ import log from "electron-log/main";
 import registerListeners from "./helpers/ipc/listeners-register";
 import path from "path";
 import { stopSeroAdapter } from "./main/adapters/sero";
+import { stopAgentStream } from "./main/adapters/kart-agent";
 import { stopKartAgent } from "./main/kart-agent";
+import { registerMapTilesScheme } from "./main/map-tiles-protocol";
+import { enableTouchEmulation } from "./main/touch-emulation";
 import { getFullscreenOnStartup, getDevToolsEnabled, getTheme } from "./helpers/ipc/application/system-config";
 
 // Initialize electron-log before anything else
 log.initialize();
 log.transports.console.level = "info";
 log.transports.file.level = "info";
+
+// Before ready: the Drive page's map loads offline map tiles from maptiles://.
+registerMapTilesScheme();
 
 function createWindow() {
     const preload = path.join(__dirname, "preload.js");
@@ -37,6 +43,9 @@ function createWindow() {
         autoHideMenuBar: true,
     });
     registerListeners(mainWindow);
+    if (app.isPackaged && process.platform === "linux") {
+        enableTouchEmulation(mainWindow.webContents);
+    }
 
     if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
         mainWindow.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
@@ -50,10 +59,24 @@ function createWindow() {
     }
 }
 
-app.whenReady().then(createWindow);
+// One headunit per kart. A second instance (e.g. a double tap on the desktop icon) binds the sero port as
+// well, and SO_REUSEPORT then gives it some ZCs' events. It shows the running window and quits instead.
+if (!app.requestSingleInstanceLock()) {
+    log.info("[main] Headunit already running, quitting this instance");
+    app.quit();
+} else {
+    app.on("second-instance", () => {
+        const win = BrowserWindow.getAllWindows()[0];
+        if (!win) return;
+        if (win.isMinimized()) win.restore();
+        win.focus();
+    });
+    app.whenReady().then(createWindow);
+}
 
 app.on("before-quit", () => {
     stopSeroAdapter();
+    stopAgentStream();
     stopKartAgent();
 });
 
