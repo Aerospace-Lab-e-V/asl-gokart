@@ -11,7 +11,7 @@ VM: kart-analytics-update.timer (every 5 min)
    newest stable X.Y.Z of kart-analytics-deploy (or PIN_VERSION)
    → extract the bundle to /opt/kart-analytics/releases/X.Y.Z
    → pg_dump → docker compose pull → up --wait
-   → healthy: record version, prune old releases │ not healthy: start the previous release again
+   → healthy: record version, ALTER EXTENSION timescaledb UPDATE, prune old releases │ not healthy: start the previous release again
 ```
 
 The deploy bundle (`deploy/bundle.Dockerfile`) carries the compose files, broker config, Grafana provisioning and this directory. It never contains secrets.

@@ -1,6 +1,7 @@
 //! Subscribes to kart telemetry on MQTT and writes it to TimescaleDB.
 
 mod db;
+mod live;
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -13,7 +14,7 @@ use rumqttc::{AsyncClient, Event, EventLoop, MqttOptions, Packet, Publish, QoS};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use telemetry_schema::timing::v1::LapCrossing;
-use telemetry_schema::v1::{Batch, Status};
+use telemetry_schema::v1::Status;
 use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 use uuid::Uuid;
@@ -35,6 +36,15 @@ struct Args {
 
 /// How often a session's `last_seen_at` is written while batches keep arriving.
 const SESSION_TOUCH_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Live batches waiting for the database; a kart sends ~20 a second.
+const LIVE_QUEUE: usize = 10_000;
+/// The most live batches written at once. The writer takes all that are waiting: the slower
+/// the database, the fewer and larger its writes, so it keeps up instead of the queue growing.
+const MAX_LIVE_WRITE: usize = 200;
+/// Status and lap crossings. They get their own queue and writer so they are never delayed or
+/// dropped behind live samples.
+const EVENT_QUEUE: usize = 1_000;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -68,22 +78,47 @@ async fn main() -> Result<()> {
     let (client, eventloop) = AsyncClient::new(opts, 100);
 
     // Decouple the MQTT event loop from DB latency; it must keep polling to stay connected.
-    let (tx, rx) = mpsc::channel::<Publish>(10_000);
-    let writer = tokio::spawn(write_loop(pool, rx));
+    let (live_tx, live_rx) = mpsc::channel::<Publish>(LIVE_QUEUE);
+    let (event_tx, event_rx) = mpsc::channel::<Publish>(EVENT_QUEUE);
+    let live_writer = tokio::spawn(live_loop(pool.clone(), live_rx));
+    let event_writer = tokio::spawn(event_loop(pool, event_rx));
+    let queues = Queues {
+        live: live_tx,
+        event: event_tx,
+    };
 
     tokio::select! {
-        res = mqtt_loop(client, eventloop, tx) => res?,
+        res = mqtt_loop(client, eventloop, queues) => res?,
         _ = shutdown_signal() => info!("shutting down"),
     }
-    writer.abort();
+    live_writer.abort();
+    event_writer.abort();
     Ok(())
 }
 
-async fn mqtt_loop(
-    client: AsyncClient,
-    mut eventloop: EventLoop,
-    tx: mpsc::Sender<Publish>,
-) -> Result<()> {
+struct Queues {
+    live: mpsc::Sender<Publish>,
+    event: mpsc::Sender<Publish>,
+}
+
+impl Queues {
+    fn send(&self, p: Publish) {
+        let (queue, name) = if is_live(&p.topic) {
+            (&self.live, "live")
+        } else {
+            (&self.event, "event")
+        };
+        if queue.try_send(p).is_err() {
+            warn!(queue = name, "write queue full, dropping message");
+        }
+    }
+}
+
+fn is_live(topic: &str) -> bool {
+    topic.ends_with("/live")
+}
+
+async fn mqtt_loop(client: AsyncClient, mut eventloop: EventLoop, queues: Queues) -> Result<()> {
     loop {
         match eventloop.poll().await {
             Ok(Event::Incoming(Packet::ConnAck(_))) => {
@@ -93,11 +128,7 @@ async fn mqtt_loop(
                 client.subscribe("kart/+/status", QoS::AtLeastOnce).await?;
                 client.subscribe("kart/+/laps", QoS::AtLeastOnce).await?;
             }
-            Ok(Event::Incoming(Packet::Publish(p))) => {
-                if tx.try_send(p).is_err() {
-                    warn!("write queue full, dropping message");
-                }
-            }
+            Ok(Event::Incoming(Packet::Publish(p))) => queues.send(p),
             Ok(_) => {}
             Err(e) => {
                 error!("MQTT connection error: {e}; retrying in 1s");
@@ -107,51 +138,73 @@ async fn mqtt_loop(
     }
 }
 
-async fn write_loop(pool: PgPool, mut rx: mpsc::Receiver<Publish>) {
+/// Writes the live batches: each round takes every batch waiting (up to `MAX_LIVE_WRITE`) and
+/// writes them in one transaction.
+async fn live_loop(pool: PgPool, mut rx: mpsc::Receiver<Publish>) {
+    let mut waiting = Vec::with_capacity(MAX_LIVE_WRITE);
     let mut last_touch: HashMap<Uuid, Instant> = HashMap::new();
+    while rx.recv_many(&mut waiting, MAX_LIVE_WRITE).await > 0 {
+        let mut write = live::Write::default();
+        for p in waiting.drain(..) {
+            if let Err(e) = write.add_message(&p.topic, &p.payload) {
+                error!(topic = %p.topic, "failed to handle message: {e:#}");
+            }
+        }
+        if write.rows.is_empty() {
+            continue;
+        }
+
+        let now = Instant::now();
+        let spans: Vec<_> = write
+            .spans
+            .iter()
+            .filter(|s| touch_due(&last_touch, s.session_id, now))
+            .cloned()
+            .collect();
+        match db::write_live(&pool, &write.rows, &spans).await {
+            Ok(inserted) => {
+                for s in &spans {
+                    last_touch.insert(s.session_id, now);
+                }
+                debug!(
+                    batches = write.batches,
+                    samples = write.rows.len(),
+                    inserted,
+                    "live write"
+                );
+            }
+            Err(e) => error!(
+                batches = write.batches,
+                samples = write.rows.len(),
+                "failed to write live samples: {e:#}"
+            ),
+        }
+    }
+}
+
+/// Whether a session's time range is due to be written again.
+fn touch_due(last_touch: &HashMap<Uuid, Instant>, session_id: Uuid, now: Instant) -> bool {
+    last_touch
+        .get(&session_id)
+        .is_none_or(|t| now.duration_since(*t) >= SESSION_TOUCH_INTERVAL)
+}
+
+/// Writes status and lap crossings, one message at a time.
+async fn event_loop(pool: PgPool, mut rx: mpsc::Receiver<Publish>) {
     while let Some(p) = rx.recv().await {
-        if let Err(e) = handle(&pool, &p, &mut last_touch).await {
+        if let Err(e) = handle_event(&pool, &p).await {
             error!(topic = %p.topic, "failed to handle message: {e:#}");
         }
     }
 }
 
-async fn handle(pool: &PgPool, p: &Publish, last_touch: &mut HashMap<Uuid, Instant>) -> Result<()> {
+async fn handle_event(pool: &PgPool, p: &Publish) -> Result<()> {
     let topic = p.topic.as_str();
     let Some(kart_id) = telemetry_schema::kart_id_from_topic(topic) else {
         return Ok(());
     };
 
-    if topic.ends_with("/live") {
-        let batch = Batch::decode(p.payload.as_ref()).context("decoding Batch")?;
-        let session_id = Uuid::parse_str(&batch.session_id).context("invalid session_id")?;
-
-        let now = Instant::now();
-        let due = last_touch
-            .get(&session_id)
-            .is_none_or(|t| now.duration_since(*t) >= SESSION_TOUCH_INTERVAL);
-        if due {
-            let times = batch.samples.iter().map(|s| s.t_us);
-            let first = times
-                .clone()
-                .min()
-                .and_then(DateTime::<Utc>::from_timestamp_micros);
-            let last = times.max().and_then(DateTime::<Utc>::from_timestamp_micros);
-            if let (Some(first), Some(last)) = (first, last) {
-                db::touch_session(pool, kart_id, session_id, first, last).await?;
-            }
-            last_touch.insert(session_id, now);
-        }
-
-        let inserted = db::insert_batch(pool, kart_id, session_id, &batch).await?;
-        debug!(
-            kart_id,
-            seq = batch.seq,
-            samples = batch.samples.len(),
-            inserted,
-            "batch"
-        );
-    } else if topic.ends_with("/status") {
+    if topic.ends_with("/status") {
         if p.payload.is_empty() {
             return Ok(()); // retained message cleared
         }
@@ -198,4 +251,27 @@ async fn shutdown_signal() {
     }
     #[cfg(not(unix))]
     let _ = tokio::signal::ctrl_c().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_live_topics_go_to_the_live_queue() {
+        assert!(is_live("kart/kart-01/live"));
+        assert!(!is_live("kart/kart-01/status"));
+        assert!(!is_live("kart/kart-01/laps"));
+    }
+
+    #[test]
+    fn a_session_is_touched_on_first_sight_then_once_per_interval() {
+        let id = Uuid::nil();
+        let now = Instant::now();
+        let mut last = HashMap::new();
+        assert!(touch_due(&last, id, now));
+        last.insert(id, now);
+        assert!(!touch_due(&last, id, now + SESSION_TOUCH_INTERVAL / 2));
+        assert!(touch_due(&last, id, now + SESSION_TOUCH_INTERVAL));
+    }
 }
