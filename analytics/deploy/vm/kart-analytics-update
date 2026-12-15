@@ -108,6 +108,25 @@ deploy() {
         compose "$version" "$dir" up -d --remove-orphans --wait --wait-timeout "$WAIT_TIMEOUT"
 }
 
+# A new TimescaleDB image only brings the new library: the database keeps using the extension
+# version it has until `ALTER EXTENSION timescaledb UPDATE`. Left behind, its background jobs
+# (continuous aggregate refresh, compression) can fail.
+# There is no way back to the older image after the update, so this runs only once the release is
+# healthy and kept. Sessions that loaded the old library (ingest, pit-api) fail once and reconnect.
+update_timescaledb() {
+    local version=$1 dir=$2 cid
+    cid=$(compose "$version" "$dir" ps -q timescaledb)
+    [[ -n $cid ]] || { log "no running database, skipping the timescaledb update"; return 0; }
+    # -X: the update has to be the first statement of its session, so no psqlrc.
+    if docker exec "$cid" sh -c \
+        'psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "ALTER EXTENSION timescaledb UPDATE"'; then
+        log "timescaledb extension: $(docker exec "$cid" sh -c \
+            'psql -X -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT extversion FROM pg_extension WHERE extname = '\''timescaledb'\''"')"
+    else
+        log "warning: updating the timescaledb extension failed, the database keeps its current version"
+    fi
+}
+
 # Keep the KEEP_RELEASES most recently deployed releases (and their images), always the current one.
 # A release directory's mtime is set on each successful deploy; failed ones get epoch and go first.
 prune() {
@@ -160,6 +179,7 @@ main() {
         rm -f "$FAILED_FILE"
         ln -sfn "$dir" "$BASE_DIR/current"
         touch "$dir"
+        update_timescaledb "$target" "$dir"
         prune "$target"
         log "deployed $target"
         return 0
