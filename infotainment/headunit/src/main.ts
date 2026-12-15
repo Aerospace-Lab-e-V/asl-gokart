@@ -5,6 +5,7 @@ import path from "path";
 import { stopSeroAdapter } from "./main/adapters/sero";
 import { stopAgentStream } from "./main/adapters/kart-agent";
 import { stopKartAgent } from "./main/kart-agent";
+import { registerMapTilesScheme } from "./main/map-tiles-protocol";
 import { enableTouchEmulation } from "./main/touch-emulation";
 import { getFullscreenOnStartup, getDevToolsEnabled, getTheme } from "./helpers/ipc/application/system-config";
 
@@ -12,6 +13,9 @@ import { getFullscreenOnStartup, getDevToolsEnabled, getTheme } from "./helpers/
 log.initialize();
 log.transports.console.level = "info";
 log.transports.file.level = "info";
+
+// Before ready: the Drive page's map loads offline map tiles from maptiles://.
+registerMapTilesScheme();
 
 function createWindow() {
     const preload = path.join(__dirname, "preload.js");

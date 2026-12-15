@@ -1,7 +1,7 @@
 {
     "name": "headunit",
     "productName": "headunit",
-    "version": "0.4.37-alpha2",
+    "version": "0.4.37-alpha3",
     "description": "ASL GoKart headunit package made with react, electron, electron-forge, shadcn-ui, vite and typescript",
     "main": ".vite/build/main.js",
     "scripts": {
@@ -85,6 +85,7 @@
         "i18next": "^25.8.13",
         "input-otp": "^1.4.2",
         "lucide-react": "^0.575.0",
+        "pmtiles": "4.5.0",
         "react": "^19.2.4",
         "react-color": "^2.19.3",
         "react-dom": "^19.2.4",
