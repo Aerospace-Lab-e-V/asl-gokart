@@ -21,11 +21,11 @@
     },
     "dependencies": {
         "@bufbuild/protobuf": "^2.17.0",
-        "@tanstack/react-query": "^5.108.6",
+        "@tanstack/react-query": "^5.108.7",
         "@tanstack/react-router": "^1.171.0",
         "chart.js": "^4.6.3",
         "leaflet": "^1.9.4",
-        "lucide-react": "^1.88.0",
+        "lucide-react": "^1.91.0",
         "mqtt": "^5.17.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1"
@@ -33,9 +33,9 @@
     "devDependencies": {
         "@bufbuild/buf": "^1.76.0",
         "@bufbuild/protoc-gen-es": "^2.17.0",
-        "@playwright/test": "^1.65.2",
+        "@playwright/test": "^1.66.0",
         "@tailwindcss/vite": "^4.3.5",
-        "@tanstack/react-query-devtools": "^5.108.6",
+        "@tanstack/react-query-devtools": "^5.108.7",
         "@tanstack/react-router-devtools": "^1.167.5",
         "@tanstack/router-cli": "^1.168.2",
         "@tanstack/router-plugin": "^1.170.1",
@@ -45,12 +45,12 @@
         "@types/react-dom": "^19.3.0",
         "@vitejs/plugin-react": "^6.3.1",
         "daisyui": "^5.8.3",
-        "oxlint": "^1.97.0",
-        "prettier": "^3.10.2",
+        "oxlint": "^1.98.0",
+        "prettier": "^3.10.3",
         "prettier-plugin-tailwindcss": "^0.8.1",
         "tailwindcss": "^4.3.5",
         "typescript": "^7.0.2",
-        "vite": "^8.4.1",
+        "vite": "^8.4.3",
         "vitest": "^5.1.2",
         "yaml": "^2.9.1"
     }
