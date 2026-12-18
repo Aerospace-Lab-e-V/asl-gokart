@@ -54,10 +54,13 @@ sign-in. The kart never needs a stop to pick up a change.
   after the reconnect, through the retained profile message, and ramp in as usual.
 - **Signing in, switching and signing out by hand work only at standstill.** Tapping the signed-in key again, or a
   button on the headunit, signs out. Tapping another key switches the driver.
-- **Automatic sign-out to `GUEST`:** when the kart is switched off, when the headunit restarts, and after 10 minutes at
+- **Automatic sign-out to `GUEST`:** when the kart is switched off, when the whole Pi restarts, and after 10 minutes at
   standstill. This way a forgotten sign-out does not count the next person's drive for the wrong driver.
-  After a power cut the server may still have the old driver's retained profile, so the kart always starts as `GUEST`
+  After a power cut the server may still have the old driver's retained profile, so the kart always boots as `GUEST`
   and ignores it.
+- **A restart of only the headunit app or kart-agent keeps the driver signed in**, so a crash or an update does not
+  change the limits or the attribution in the middle of a drive. kart-agent therefore has to keep the active driver
+  across its own restart, but not across a reboot.
 - kart-agent owns the active driver (ADR-0002). It stamps sign-in and sign-out into the log and the uplink as timed
   events, so sessions and laps stay attributable.
 
@@ -237,8 +240,8 @@ after the ack. Only `command-api` may publish to `profile` and `driver/result`. 
 - **Use of the PIN is not tied to a person**, also not while the kart is online.
 - A link code confirmed by the wrong person gives someone else's key their rights. The confirmation page has to say
   clearly which kart the key was tapped on.
-- A restart of the headunit while driving signs the driver out: the limit ramps down to the `GUEST` limit, and the rest
-  of the drive counts as `GUEST`.
+- A restart of the Pi while driving signs the driver out: the rest of the drive counts as `GUEST`, with the `GUEST`
+  limit.
 - A driver's system settings do not follow them to another kart.
 - The kart needs new hardware, the RFID reader.
 - `commands.proto` gets its first messages; the broker ACLs get the `driver`, `driver/result` and
