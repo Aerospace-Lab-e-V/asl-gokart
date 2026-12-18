@@ -90,11 +90,13 @@ headunit gets GPS from the agent.
 - **Driver profiles.** They cover attribution of sessions and laps, per-driver vehicle limits, and UI personalization.
   They do not gate driving.
   - The agent owns the active driver. That is kart state: it survives UI restarts and is stamped into the log and the
-    uplink as a timed event, so laps stay attributable when drivers swap within a session.
+    uplink as a timed event, so laps stay attributable when drivers swap within a session. A restart of the whole Pi
+    signs the driver out ([ADR-0003](0003-driver-profiles-and-remote-limits.md)).
   - The agent holds the signed-in driver's profile and applies the limits to the ECUs. There is no cache of other
     drivers' profiles: sign-in needs the server ([ADR-0003](0003-driver-profiles-and-remote-limits.md)). Applying limits depends on firmware that
     publishes ECU-owned settings (rule 6 of the dataflow audit). Speed limit and drive mode are dead UI today.
-  - The headunit owns the login UX and the UI preferences, stored in the profile as an opaque `ui` object.
+  - The headunit owns the login UX and the UI preferences. It stores them per driver itself; they are not part of the
+    online profile ([ADR-0003](0003-driver-profiles-and-remote-limits.md)).
   - Where profiles are created and managed: [ADR-0003](0003-driver-profiles-and-remote-limits.md).
 - **Remote commands and per-driver limits.** These reach the ECUs through the agent's own Sero client. That needs
   method calls in `sero-sys`; its `Command` only has Find, Subscribe, Unsubscribe and Notify today. Local UI commands
