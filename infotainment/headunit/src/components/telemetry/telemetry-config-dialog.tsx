@@ -21,6 +21,7 @@ export type Form = {
     interface: string;
     gps_enabled: boolean;
     gps_device: string;
+    nfc_enabled: boolean;
 };
 
 const toForm = (c: AgentConfig): Form => ({
@@ -30,6 +31,7 @@ const toForm = (c: AgentConfig): Form => ({
     // Agents without GPS support ignore the gps keys.
     gps_enabled: c.gps?.enabled ?? true,
     gps_device: c.gps?.device ?? "",
+    nfc_enabled: c.nfc?.enabled ?? true,
 });
 
 /** The changed fields as a merge patch. */
@@ -42,6 +44,7 @@ export function formPatch(saved: Form, edited: Form): ConfigPatch {
     if (edited.gps_enabled !== saved.gps_enabled) gps.enabled = edited.gps_enabled;
     if (edited.gps_device.trim() !== saved.gps_device) gps.device = edited.gps_device.trim();
     if (Object.keys(gps).length > 0) patch.gps = gps;
+    if (edited.nfc_enabled !== saved.nfc_enabled) patch.nfc = { enabled: edited.nfc_enabled };
     return patch;
 }
 
@@ -104,13 +107,14 @@ export const TelemetryConfigDialog = ({ trigger }: { trigger: React.ReactNode })
     return (
         <Dialog open={open} onOpenChange={(v) => !saving && setOpen(v)}>
             <DialogTrigger asChild>{trigger}</DialogTrigger>
-            <DialogContent className="max-w-xl gap-6">
+            {/* The form is taller than the 600 px screen: it scrolls, title and buttons stay. */}
+            <DialogContent className="max-h-[calc(100vh-2rem)] max-w-xl grid-rows-[auto_minmax(0,1fr)_auto] gap-6">
                 <DialogHeader>
                     <DialogTitle className="text-xl">Telemetry settings</DialogTitle>
                 </DialogHeader>
 
                 {form ? (
-                    <div className="flex flex-col gap-5">
+                    <div className="-mx-2 flex flex-col gap-5 overflow-y-auto px-2 py-1">
                         <div className="flex flex-col gap-2">
                             <Label htmlFor="cfg-kart-id" className="text-base">Kart id</Label>
                             <Input
@@ -172,6 +176,16 @@ export const TelemetryConfigDialog = ({ trigger }: { trigger: React.ReactNode })
                                 />
                             </div>
                         )}
+                        <div className="flex min-h-12 items-center justify-between gap-4">
+                            <Label htmlFor="cfg-nfc" className="text-base">Key reader</Label>
+                            <label className="-my-2 -mr-2 p-2">
+                                <Switch
+                                    id="cfg-nfc"
+                                    checked={form.nfc_enabled}
+                                    onCheckedChange={(v) => setForm({ ...form, nfc_enabled: v })}
+                                />
+                            </label>
+                        </div>
                     </div>
                 ) : (
                     <Loader2 className="text-muted-foreground mx-auto h-8 w-8 animate-spin" />

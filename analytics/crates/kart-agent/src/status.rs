@@ -19,6 +19,7 @@ pub struct Status {
     pub clock: ClockStatus,
     pub sero: SeroStatus,
     pub gps: GpsStatus,
+    pub nfc: NfcStatus,
     pub live: LiveStatus,
     pub log: LogStatus,
     pub enrollment: EnrollmentStatus,
@@ -108,6 +109,34 @@ pub struct GpsStatus {
     pub errors: u64,
     /// Reads dropped because the agent could not keep up (should stay 0).
     pub rx_queue_full: u64,
+}
+
+/// The key reader, see [`crate::nfc`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct NfcStatus {
+    /// `disabled`, `waiting_for_device` (no SPI device), `running`, `error` (the chip does
+    /// not answer, retrying) or `stopped`
+    pub state: String,
+    pub error: Option<String>,
+    pub device: String,
+    /// E.g. `PN532 1.6`.
+    pub firmware: Option<String>,
+    /// Taps since the agent started.
+    pub keys_read: u64,
+    /// Failed polls.
+    pub errors: u64,
+    pub last_key: Option<KeyStatus>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct KeyStatus {
+    /// The full identifier in hex; `None` for a key that is not usable. Whoever knows it
+    /// can copy the key, so the headunit shows it in admin mode only.
+    pub uid: Option<String>,
+    /// `false` for phones and cards that make up a new identifier on every read.
+    pub usable: bool,
+    /// When it was tapped (µs since the Unix epoch).
+    pub t_us: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]

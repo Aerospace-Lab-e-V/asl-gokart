@@ -40,6 +40,11 @@ device = ""
 # Navigation solutions per second, 1–5.
 rate_hz = 5
 
+[nfc]
+# Key reader: a PN532 module on the Pi's SPI bus (wiring: analytics/README.md).
+enabled = true
+device = "/dev/spidev0.0"
+
 [log]
 segment_minutes = 30
 # Data at risk on a power cut is at most this old.

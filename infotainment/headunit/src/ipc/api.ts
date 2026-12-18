@@ -6,7 +6,7 @@ import type { NetworkGateStatus } from "@/helpers/ipc/network-gate";
 import type { ResolvedInterface } from "@/helpers/ipc/hardware/network-config";
 import type { EcuId, EcuStatusMap, FirmwareRelease, FlashHistory, OtaProgress } from "@/data/ecu/ecu-types";
 import type { AppRelease, UpdateProgress } from "@/data/updater/updater-types";
-import type { AgentState, ConfigPatch, ConfigReply, Enrollment } from "@/services/kart-agent/schema";
+import type { AgentState, ConfigPatch, ConfigReply, Enrollment, KeyTap } from "@/services/kart-agent/schema";
 import type { MapPacksState } from "@/data/map-packs";
 import type { LogLevel } from "@/lib/logger";
 import type { NetworkInterfaceInfo } from "os";
@@ -95,6 +95,7 @@ export const api = {
     agent: {
         getState: call<AgentState>(CH.agent.getState),
         onState: listen<AgentState>(CH.agent.state),
+        onKeyTap: listen<KeyTap>(CH.agent.keyTap),
         getConfig: call<ConfigReply>(CH.agent.getConfig),
         putConfig: call<ConfigReply, [ConfigPatch]>(CH.agent.putConfig),
         enroll: call<Enrollment, [requestedId?: string]>(CH.agent.enroll),

@@ -25,6 +25,7 @@ pub struct Config {
     pub enroll: Enroll,
     pub sero: Sero,
     pub gps: Gps,
+    pub nfc: Nfc,
     pub log: Log,
     pub retention: Retention,
     pub vehicle: Vehicle,
@@ -77,6 +78,14 @@ pub struct Gps {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct Nfc {
+    pub enabled: bool,
+    /// The SPI device the PN532 key reader is wired to: bus 0, chip select 0.
+    pub device: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Log {
     /// A new MCAP segment is started at least this often.
     pub segment_minutes: u64,
@@ -114,6 +123,7 @@ impl Default for Config {
             enroll: Enroll::default(),
             sero: Sero::default(),
             gps: Gps::default(),
+            nfc: Nfc::default(),
             log: Log::default(),
             retention: Retention::default(),
             vehicle: Vehicle::default(),
@@ -151,6 +161,15 @@ impl Default for Gps {
             enabled: true,
             device: String::new(),
             rate_hz: 5,
+        }
+    }
+}
+
+impl Default for Nfc {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            device: "/dev/spidev0.0".into(),
         }
     }
 }
@@ -315,6 +334,9 @@ impl Config {
         if !self.gps.device.is_empty() && !self.gps.device.starts_with("/dev/") {
             bail!("gps.device must be a path under /dev/ (or empty for auto-detection)");
         }
+        if !self.nfc.device.starts_with("/dev/") {
+            bail!("nfc.device must be a path under /dev/");
+        }
         if self.log.segment_minutes == 0 || self.log.sync_interval_ms < 100 {
             bail!("log.segment_minutes must be > 0 and log.sync_interval_ms ≥ 100");
         }
@@ -459,6 +481,7 @@ mod tests {
 
         assert!(apply_patch(&s, json!({"kart_id": "kart/01"})).is_err());
         assert!(apply_patch(&s, json!({"api": {"listen": "0.0.0.0:1"}})).is_err());
+        assert!(apply_patch(&s, json!({"nfc": {"device": "spidev0.0"}})).is_err());
         // A rejected patch leaves the stored layer alone.
         assert_eq!(load(&s).unwrap().effective.kart_id, "kart-01");
 

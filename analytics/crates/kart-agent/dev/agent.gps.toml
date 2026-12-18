@@ -7,6 +7,9 @@
 enabled = true
 device = "/dev/ttyACM0"
 
+[nfc]
+enabled = false
+
 [sero]
 # No car network here: Sero keeps waiting for this interface.
 interface = "lo-none"
