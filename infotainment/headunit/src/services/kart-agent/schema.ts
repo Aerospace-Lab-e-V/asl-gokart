@@ -74,6 +74,21 @@ export const AgentStatusSchema = z.object({
             last_fix_us: z.number().nullable(),
         })
         .optional(),
+    /** The key reader. Missing from agents before it. */
+    nfc: z
+        .object({
+            state: z.string(),
+            error: z.string().nullable(),
+            last_key: z
+                .object({
+                    /** Enough to copy the key: main removes it outside admin mode (src/main/kart-agent.ts). */
+                    uid: z.string().nullable(),
+                    usable: z.boolean(),
+                    t_us: z.number(),
+                })
+                .nullable(),
+        })
+        .optional(),
     live: z.object({
         enabled: z.boolean(),
         configured: z.boolean(),
@@ -117,6 +132,7 @@ export const AgentConfigSchema = z.object({
             device: z.string(),
         })
         .optional(),
+    nfc: z.object({ enabled: z.boolean() }).optional(),
 });
 
 export type AgentConfig = z.infer<typeof AgentConfigSchema>;
@@ -134,6 +150,7 @@ export type ConfigPatch = {
     live?: Partial<{ enabled: boolean | null; broker_url: string | null; batch_ms: number | null }>;
     sero?: Partial<{ interface: string | null; client_id: number | null; port: number | null }>;
     gps?: Partial<{ enabled: boolean | null; device: string | null }>;
+    nfc?: { enabled: boolean | null };
 };
 
 /**
@@ -145,6 +162,15 @@ export const StreamSamplesSchema = z.object({
     t_us: z.number(),
     samples: z.record(z.string(), z.number()),
 });
+
+/** Data of a `key` event on `GET /v1/stream`: one tap at the key reader. */
+export const KeyTapSchema = z.object({
+    t_us: z.number(),
+    /** False for phones and cards that make up a new identifier on every read. */
+    usable: z.boolean(),
+});
+
+export type KeyTap = z.infer<typeof KeyTapSchema>;
 
 /** What main pushes after each poll: the last status read (kept while unreachable) and why the last poll failed. */
 export interface AgentState {

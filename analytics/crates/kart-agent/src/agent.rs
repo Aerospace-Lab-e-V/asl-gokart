@@ -24,6 +24,7 @@ use crate::{
     gps,
     identity::{Enrollment, Identity},
     log::{LogWriter, SessionInfo},
+    nfc,
     pipeline::Pipeline,
     sero,
     session::Session,
@@ -156,6 +157,15 @@ pub async fn run(ctx: &Context, loaded: Loaded) -> Result<Exit> {
         )
         .run(provider_stop.clone()),
     );
+    let nfc = tokio::spawn(
+        nfc::Provider::new(
+            cfg.nfc.clone(),
+            ctx.shared.clone(),
+            tap.clone(),
+            log.clone(),
+        )
+        .run(provider_stop.clone()),
+    );
     let provider = tokio::spawn(
         sero::Provider::new(
             cfg.sero.clone(),
@@ -211,6 +221,7 @@ pub async fn run(ctx: &Context, loaded: Loaded) -> Result<Exit> {
     let _ = stop_provider.send(true);
     let _ = provider.await;
     let _ = gps.await;
+    let _ = nfc.await;
     let _ = pipeline.await;
     log.event("agent.stopped", json!({ "exit": format!("{exit:?}") }));
     drop(log);

@@ -69,6 +69,8 @@ export const CH = {
         getState: "agent:get-state",
         /** push AgentState, every poll */
         state: "agent:state",
+        /** push KeyTap: a key was held to the reader */
+        keyTap: "agent:key-tap",
         getConfig: "agent:get-config",
         putConfig: "agent:put-config",
         /** invoke(requestedId?) -> Enrollment; admin only */

@@ -11,6 +11,9 @@ interface = "eth0"
 # No serial devices in compose; see agent.gps.toml for a receiver on the host.
 enabled = false
 
+[nfc]
+enabled = false
+
 [api]
 # Published as 127.0.0.1:7411 on the host; needs --api-allow-remote.
 listen = "0.0.0.0:7411"

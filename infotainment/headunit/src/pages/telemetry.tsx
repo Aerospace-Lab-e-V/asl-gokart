@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Check, ChevronDown, CloudOff, HardDrive, KeyRound, LucideIcon, Network, RadioTower, Satellite, SlidersHorizontal, X } from "lucide-react";
+import { Check, ChevronDown, CloudOff, HardDrive, KeyRound, LucideIcon, Network, Nfc, RadioTower, Satellite, SlidersHorizontal, X } from "lucide-react";
 import { Subpage } from "@/components/shared/subpage";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -9,7 +9,7 @@ import { EnrollDialog, PendingCode } from "@/components/telemetry/enrollment";
 import { useSession } from "@/stores/session";
 import { useAgent } from "@/stores/agent";
 import { AgentStatus } from "@/services/kart-agent/schema";
-import { carNetwork, ecus, gps, identity, Line, recording, Tone, uplink } from "@/services/kart-agent/health";
+import { carNetwork, ecus, gps, identity, keyReader, Line, recording, Tone, uplink } from "@/services/kart-agent/health";
 import { cn } from "@/lib/utils";
 
 /**
@@ -55,6 +55,7 @@ const TelemetryPage = () => {
 const StatusList = ({ status, admin }: { status: AgentStatus; admin: boolean }) => {
     const [showEcus, setShowEcus] = useState(false);
     const gpsLine = gps(status);
+    const keyReaderLine = keyReader(status);
     const identityLine = identity(status);
     const enrollment = status.enrollment;
 
@@ -118,6 +119,12 @@ const StatusList = ({ status, admin }: { status: AgentStatus; admin: boolean }) 
                 <>
                     <Separator />
                     <StatusRow icon={Satellite} title="GPS" line={gpsLine} />
+                </>
+            )}
+            {keyReaderLine && (
+                <>
+                    <Separator />
+                    <StatusRow icon={Nfc} title="Key reader" line={keyReaderLine} />
                 </>
             )}
             <Separator />

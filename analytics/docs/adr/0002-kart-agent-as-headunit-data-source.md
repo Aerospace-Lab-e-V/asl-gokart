@@ -63,6 +63,8 @@ headunit gets GPS from the agent.
     `{"t_us":…,"samples":{"gps.lat":48.6,…}}`. `t_us` is the agent's receive time.
   - The stream carries every signal, including zone-controller signals. That costs nothing on loopback and helps
     debugging.
+  - Each `key` event is one tap at the key reader: `{"t_us":…,"usable":true}`. It leaves out the key's identifier,
+    and it is not repeated on connect.
   - Later event types: `lap`, `driver`, `voice`.
   - The stream ends when the API stops, for example on a configuration restart. The headunit reconnects.
 - **Request/response: HTTP**, as today: status and configuration. Later this also carries actions the agent owns,

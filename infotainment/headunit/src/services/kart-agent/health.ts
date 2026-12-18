@@ -122,6 +122,27 @@ export function gps(status: AgentStatus): Line | null {
 }
 
 /**
+ * The key reader (RFID keys), `null` for an agent without it. `detail` has the last key's identifier when main
+ * sends it, which it does in admin mode only.
+ */
+export function keyReader(status: AgentStatus): Line | null {
+    const n = status.nfc;
+    if (!n) return null;
+    switch (n.state) {
+        case "disabled":
+            return { tone: "off", state: "Off" };
+        case "waiting_for_device":
+            return { tone: "warn", state: "SPI is off", detail: "Enable SPI on the Pi" };
+        case "error":
+            return { tone: "warn", state: "Not answering", detail: "Check the reader's wiring" };
+        case "running":
+            return { tone: "ok", state: "Ready", detail: n.last_key?.uid ? `Last key ${n.last_key.uid}` : undefined };
+        default:
+            return { tone: "warn", state: n.state.charAt(0).toUpperCase() + n.state.slice(1) };
+    }
+}
+
+/**
  * The single state the driver sees in the header: red when nothing is being
  * recorded, otherwise the uplink's state. "unknown" until the first poll answers.
  */

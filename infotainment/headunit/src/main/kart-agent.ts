@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from "electron";
 import { CH } from "@/ipc/channels";
 import { cancelEnrollment, getConfig, getStatus, putConfig, startEnrollment } from "@/main/kart-agent-client";
 import type { AgentState, ConfigPatch } from "@/services/kart-agent/schema";
-import { requireAdmin } from "./admin";
+import { isAdmin, requireAdmin } from "./admin";
 
 /* Polls kart-agent's status from main and pushes it to the window, so the renderer never fetches it. */
 
@@ -22,8 +22,15 @@ export async function pollAgent(): Promise<AgentState> {
     return state;
 }
 
+/** What the renderer gets: a key's identifier is enough to copy the key, so it leaves main in admin mode only. */
+export function forRenderer(full: AgentState): AgentState {
+    const nfc = full.status?.nfc;
+    if (isAdmin() || !full.status || !nfc?.last_key) return full;
+    return { ...full, status: { ...full.status, nfc: { ...nfc, last_key: { ...nfc.last_key, uid: null } } } };
+}
+
 export function registerKartAgentListeners(mainWindow: BrowserWindow): void {
-    ipcMain.handle(CH.agent.getState, () => state);
+    ipcMain.handle(CH.agent.getState, () => forRenderer(state));
     ipcMain.handle(CH.agent.getConfig, () => getConfig());
     ipcMain.handle(CH.agent.putConfig, requireAdmin((_event, patch: ConfigPatch) => putConfig(patch)));
     ipcMain.handle(
@@ -39,7 +46,7 @@ export function registerKartAgentListeners(mainWindow: BrowserWindow): void {
     const tick = async () => {
         const next = await pollAgent();
         if (!running) return;
-        if (!mainWindow.isDestroyed()) mainWindow.webContents.send(CH.agent.state, next);
+        if (!mainWindow.isDestroyed()) mainWindow.webContents.send(CH.agent.state, forRenderer(next));
         timer = setTimeout(tick, POLL_MS);
     };
     void tick();

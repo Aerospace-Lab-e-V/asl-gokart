@@ -7,8 +7,8 @@
 use std::collections::BTreeMap;
 
 use kart_agent::status::{
-    AgentStatus, ClockStatus, EnrollmentStatus, EventStatus, GpsStatus, LiveStatus, LogStatus,
-    SeroStatus, ServiceStatus, SessionStatus, Status,
+    AgentStatus, ClockStatus, EnrollmentStatus, EventStatus, GpsStatus, KeyStatus, LiveStatus,
+    LogStatus, NfcStatus, SeroStatus, ServiceStatus, SessionStatus, Status,
 };
 
 fn sample() -> Status {
@@ -82,6 +82,19 @@ fn sample() -> Status {
             sentences: 54_006,
             errors: 0,
             rx_queue_full: 0,
+        },
+        nfc: NfcStatus {
+            state: "running".into(),
+            error: None,
+            device: "/dev/spidev0.0".into(),
+            firmware: Some("PN532 1.6".into()),
+            keys_read: 3,
+            errors: 0,
+            last_key: Some(KeyStatus {
+                uid: Some("04A1B2C3D4E5F6".into()),
+                usable: true,
+                t_us: 1_792_400_000_700_000,
+            }),
         },
         live: LiveStatus {
             enabled: true,

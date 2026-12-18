@@ -41,12 +41,12 @@ test("the agent's stream fixture parses the same in any chunking", () => {
             events.push(...parsed.events);
         }
         expect(buffer).toBe("");
-        expect(events.map((e) => e.event)).toEqual(["samples", "samples"]);
+        expect(events.map((e) => e.event)).toEqual(["samples", "samples", "key"]);
     }
 });
 
 test("gps samples reach the hub with the agent's time; zone-controller signals are left to the Sero adapter", () => {
-    parseSse(wire).events.forEach(handleEvent);
+    parseSse(wire).events.forEach((e) => handleEvent(e));
     expect(get("gps.lat")).toEqual({ value: 48.59412, ts: 1792400001000, stale: false });
     expect(get("gps.satellites")?.value).toBe(9);
     expect(get("battery.voltage")).toBeUndefined();
@@ -57,8 +57,20 @@ test("keep-alives, unknown events and malformed frames are skipped", () => {
         ':\n\nevent: lap\ndata: {}\n\nevent: samples\ndata: {nope\n\nevent: samples\ndata: {"t_us":1,"samples":{"gps.fix":"3"}}\n\n'
     );
     expect(events).toHaveLength(3);
-    expect(() => events.forEach(handleEvent)).not.toThrow();
+    expect(() => events.forEach((e) => handleEvent(e))).not.toThrow();
     expect(get("gps.fix")).toBeUndefined();
+});
+
+test("a key tap reaches the callback, a malformed one does not", async () => {
+    const onKeyTap = jest.fn();
+    handleEvent({ event: "key", data: '{"t_us":1}' }, onKeyTap);
+    handleEvent({ event: "key", data: "{nope" }, onKeyTap);
+    expect(onKeyTap).not.toHaveBeenCalled();
+
+    globalThis.fetch = jest.fn().mockResolvedValueOnce(new Response(wire)).mockRejectedValue(new TypeError("fetch failed"));
+    startAgentStream(onKeyTap);
+    await until(() => onKeyTap.mock.calls.length > 0);
+    expect(onKeyTap.mock.calls).toEqual([[{ t_us: 1792400001500000, usable: true }]]);
 });
 
 test("a lost connection marks the agent's signals stale and reconnects", async () => {

@@ -1,7 +1,7 @@
 # Installed with the headunit package (/usr/lib/headunit/resources/kart-agent/) and
 # enabled by its postinst via `systemctl link`. See analytics/README.md (kart-agent).
 [Unit]
-Description=Kart telemetry agent (ECU and GPS logging, live uplink)
+Description=Kart telemetry agent (ECU and GPS logging, key reader, live uplink)
 Documentation=https://github.com/mad201802/asl-gokart/tree/main/analytics
 After=network.target
 ConditionFileIsExecutable=/usr/lib/headunit/resources/kart-agent/kart-agent
@@ -32,11 +32,14 @@ ConfigurationDirectory=kart-agent
 ConfigurationDirectoryMode=0755
 
 ProtectHome=yes
-# Not PrivateDevices=, which hides the GPS: only the standard pseudo devices plus USB
-# CDC-ACM serial ports (the u-blox receiver, /dev/serial/by-id/usb-u-blox*).
+# Not PrivateDevices=, which hides the GPS and the key reader: only the standard pseudo
+# devices plus USB CDC-ACM serial ports (the u-blox receiver, /dev/serial/by-id/usb-u-blox*)
+# and SPI (the PN532, /dev/spidev0.0; the kernel registers spidev as "spi").
 DevicePolicy=closed
 DeviceAllow=char-ttyACM rw
-SupplementaryGroups=dialout
+DeviceAllow=char-spi rw
+# A missing group would keep the service from starting; the package's postinst creates spi.
+SupplementaryGroups=dialout spi
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
