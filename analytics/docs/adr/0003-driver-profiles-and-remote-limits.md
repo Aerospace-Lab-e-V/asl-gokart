@@ -4,7 +4,7 @@
 Proposed
 
 ## Date
-2026-11-25, rewritten 2026-12-18 (sign-in by RFID key, roles, profile contents, online portal)
+2026-11-25, rewritten 2026-12-18 (sign-in by RFID key, linking keys, roles, profile contents, online portal)
 
 ## Context
 The pit crew wants to adapt a kart to its driver from the pit lane: lower the speed limit for an inexperienced driver,
@@ -52,22 +52,57 @@ sign-in. The kart never needs a stop to pick up a change.
   on the kart.
 - **Link loss while signed in** keeps the current driver and their current limits. Changes made meanwhile arrive
   after the reconnect, through the retained profile message, and ramp in as usual.
+- **Signing in, switching and signing out by hand work only at standstill.** Tapping the signed-in key again, or a
+  button on the headunit, signs out. Tapping another key switches the driver.
+- **Automatic sign-out to `GUEST`:** when the kart is switched off, when the headunit restarts, and after 10 minutes at
+  standstill. This way a forgotten sign-out does not count the next person's drive for the wrong driver.
+  After a power cut the server may still have the old driver's retained profile, so the kart always starts as `GUEST`
+  and ignores it.
 - kart-agent owns the active driver (ADR-0002). It stamps sign-in and sign-out into the log and the uplink as timed
   events, so sessions and laps stay attributable.
 
+### Linking a key to an account
+Everyone links their own keys, without an approval. It works like device enrollment
+([ADR-0004](0004-device-access-to-the-broker.md)) and needs the kart to be online:
+
+1. **Tap.** Someone taps an unknown key on the kart. The kart stays in `GUEST`, and the headunit shows a QR code and the
+   same code as text. The server generates the code; it works once and expires after 10 minutes.
+2. **Confirm.** They open the link on their phone, sign in to the portal with the lab SSO and confirm that the key
+   should be linked to their account. The page names the kart that shows the code. An admin can pick another user
+   instead.
+3. **Done.** The kart receives the profile and signs the driver in. If it is moving by then, they tap the key again at
+   the next stop.
+
+This proves that the person has both the key and the account, and needs no second reader.
+
+- **A key belongs to one account at most.** To move it to another account, it has to be unlinked first.
+- **An account can have several keys**, for example a chip and a card, each with a name.
+- **Cards and phones that send a random identifier on every read cannot be used as a key.**
+
+### Unlinking, lost keys and deactivated users
+- Users unlink their own keys in the portal; admins can unlink any key.
+- Unlinking a key that is signed in puts the kart back to `GUEST` while driving, and the limit ramps down.
+- Past sessions, laps and stats stay with the driver. They are stored per user, not per key.
+- **Admins can deactivate a user in the portal.** None of the user's keys work from then on. This is needed because
+  disabling the lab account alone does not stop a key: the kart's sign-in asks our database, not Keycloak.
+- Linking, unlinking and deactivating are audited like profile changes.
+
 ### Roles
-A user can have more than one role.
+Every lab account becomes a `DRIVER` automatically at its first sign-in to the portal. Its maximum speed starts at the
+`GUEST` limit until an admin raises it, so nobody gains speed just by linking a key. Admins assign the other roles. A
+user can have more than one role.
 
 | Role | On the kart | In the online portal |
 |---|---|---|
 | `GUEST` | Default without sign-in; most restrictive limits | — |
-| `DRIVER` | Drives with the limits and settings of their profile | Own stats, own nickname and picture |
+| `DRIVER` | Drives with the limits and settings of their profile | Own stats, own nickname and picture, own keys |
 | `ENGINEER` | Can use engineering mode | Logs accidents |
-| `ADMIN` | Does not exist on the kart | Changes the admin-only profile values, edits race tracks, logs accidents |
+| `ADMIN` | Does not exist on the kart | Changes the admin-only profile values and roles, links and unlinks any key, deactivates users, edits race tracks, logs accidents |
 
 - **`DRIVER` and `ENGINEER` together:** the user chooses at sign-in whether to drive normally or switch to engineering
   mode.
-- **The PIN stays as a fallback** to unlock engineering mode when the kart has no connection to analytics.
+- **The PIN keeps working for now, online and offline.** It unlocks engineering mode without a sign-in, for example when
+  the kart has no connection to analytics or an engineer has no key at hand.
 
 ### What a profile contains
 | Value | Changed by | Stored |
@@ -121,18 +156,20 @@ While the kart is moving, the effective limit never jumps:
 | Topic | Direction | QoS | Content |
 |---|---|---|---|
 | `kart/{id}/driver` | kart → cloud | 1 | sign-in request with the key's identifier, sign-out, with timestamp |
+| `kart/{id}/driver/result` | cloud → kart | 1 | answer to a sign-in that fails: unknown key with its link code, or deactivated user |
 | `kart/{id}/profile` | cloud → kart | 1, retained | the signed-in driver's effective profile (limits, roles, name and picture to show); empty when nobody is signed in |
 
 The kart acknowledges each applied profile on `kart/{id}/cmd/ack`. `command-api` reports a change as applied only
-after the ack. Only `command-api` may publish to `profile`. The messages are defined in `commands.proto` (second
-reviewer required).
+after the ack. Only `command-api` may publish to `profile` and `driver/result`. The messages are defined in
+`commands.proto` (second reviewer required).
 
 ### Phases
 1. **First:** users, roles and profiles in our database, RFID sign-in on the kart, live profile delivery, attribution
    of sessions and laps, and what the Pi can enforce itself (engineering mode for `ENGINEER`). Limits are delivered,
    shown on the headunit and logged, but **not applied** to the drivetrain.
 2. **With the `zc_throttle` integration:** limits are applied, with the ramp and the kart's own hard bounds.
-3. **Separately planned:** the online portal with Keycloak SSO, including the move of the pit wall.
+3. **Separately planned:** the online portal with Keycloak SSO, including the move of the pit wall. Linking keys needs it;
+   until then, the keys of the demo users are entered in the database by hand.
 
 ## Alternatives considered
 
@@ -150,7 +187,17 @@ reviewer required).
 ### Engineering mode without the PIN
 - Pros: one way in, always tied to a person.
 - Cons: sign-in needs the server, so nobody could reach engineering mode on a kart without a connection.
-- Rejected. The PIN stays as a fallback.
+- Rejected for now. The PIN keeps working.
+
+### Only admins link keys
+- Pros: an admin checks every key that is handed out.
+- Cons: an admin has to be there for every new driver and every replacement key.
+- Rejected. A new account only gets the `GUEST` limit, so linking a key gives nobody more than they already had.
+
+### Keys with real cryptography (e.g. NTAG 424 DNA)
+- Pros: the key cannot be copied by reading it.
+- Cons: secrets to manage for every key; cheap standard tags could not be used.
+- Not for now. Can be added later if copied keys become a problem.
 
 ### System settings in the online profile
 - Pros: they follow the driver to every kart.
@@ -184,14 +231,20 @@ reviewer required).
 - Until `zc_throttle` is integrated, limits shown on the headunit are informational. The UI must make that clear and
   must not suggest that the kart enforces them.
 - A kart without LTE at the start of a session always drives as `GUEST`, with the most restrictive limits.
-- **An RFID key is weak proof of identity.** If only its identifier is checked, anyone who can read the key can copy
-  it, and a lost key works until it is unlinked. That affects a driver's limits and, for engineers, engineering mode.
+- **An RFID key is weak proof of identity, and we accept that for now, also for `ENGINEER`.** Only its identifier is
+  checked, so anyone who can read the key can copy it, and a lost key works until it is unlinked. Engineering mode is
+  already reachable with one PIN shared by everyone who knows it, so a copied key adds little risk there.
+- **Use of the PIN is not tied to a person**, also not while the kart is online.
+- A link code confirmed by the wrong person gives someone else's key their rights. The confirmation page has to say
+  clearly which kart the key was tapped on.
+- A restart of the headunit while driving signs the driver out: the limit ramps down to the `GUEST` limit, and the rest
+  of the drive counts as `GUEST`.
 - A driver's system settings do not follow them to another kart.
 - The kart needs new hardware, the RFID reader.
-- `commands.proto` gets its first messages; the broker ACLs get the `driver` and `profile` topics.
+- `commands.proto` gets its first messages; the broker ACLs get the `driver`, `driver/result` and
+  `profile` topics.
 - Follow-ups:
-  - how keys are linked to accounts, and unlinked when lost
-  - whether checking the key's identifier is enough for `ENGINEER`
+  - whether the PIN should be limited or removed once RFID sign-in has proven itself
   - the online portal: name and architecture (#251)
   - ramp rates, `GUEST` limits, and where the ramp runs (with the `zc_throttle` integration)
   - temporary per-kart override: yes or no

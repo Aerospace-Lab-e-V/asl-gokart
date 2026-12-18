@@ -239,7 +239,7 @@ Subscribes to live and backfill topics and writes to TimescaleDB. Inserts are id
 ### `command-api`
 The only path for changing what a kart is allowed to do. Admins change **driver profiles** (for example the maximum speed), not individual kart parameters: the kart a driver is signed into receives the new limits live and ramps to them, up or down, so the kart never brakes or gains power suddenly. Every request is authenticated (Keycloak SSO later; demo users for now), authorized from the roles in our own database, logged (who, which driver, old/new values, when), published to the kart, and only reported as applied after the kart's acknowledgment.
 
-- **Sign-in on the kart** uses a personal RFID key and needs the server: without a confirmed profile, or with nobody signed in, the kart runs as `GUEST` with the most restrictive limits.
+- **Sign-in on the kart** uses a personal RFID key and needs the server: without a confirmed profile, or with nobody signed in, the kart runs as `GUEST` with the most restrictive limits. An unknown key shows a QR code on the headunit; its owner links it to their lab account in the online portal.
 - **Not enforced yet:** `zc_throttle` still runs hard-coded limits. Until it is integrated, limits are delivered, shown and logged only. What the Pi can enforce today, such as unlocking engineering mode for users with the `ENGINEER` role, works from the start.
 - Profiles and roles are managed in the online portal, which is planned separately. Details: [ADR-0003](docs/adr/0003-driver-profiles-and-remote-limits.md).
 
@@ -308,9 +308,10 @@ Historical dashboards, track maps (Geomap) and speed-vs-distance overlays (XY ch
 | `kart/{id}/cmd` | cloud → kart | 1 | parameter change requests |
 | `kart/{id}/cmd/ack` | kart → cloud | 1 | accepted / rejected + reason |
 | `kart/{id}/driver` | kart → cloud | 1 | driver sign-in request, sign-out |
-| `kart/{id}/profile` | cloud → kart | 1, retained | signed-in driver's effective profile (limits, rights) |
+| `kart/{id}/driver/result` | cloud → kart | 1 | why a sign-in failed, with the link code for an unknown key |
+| `kart/{id}/profile` | cloud → kart | 1, retained | signed-in driver's effective profile (limits, roles, name and picture) |
 
-Only `command-api` may publish to `cmd` and `profile`. Karts and timing devices connect over `wss://` through the lab's border Nginx, which only lets clients with a certificate from our device CA through. Each device then logs in to the broker as its own user, and the ACLs check that user, so a kart can only use its own topics ([ADR-0004](docs/adr/0004-device-access-to-the-broker.md)). The timing device may only publish to `laps`. Browser clients (pit wall) connect through the WebSocket listener and may only subscribe to `live`, `status` and `laps`.
+Only `command-api` may publish to `cmd`, `driver/result` and `profile`. Karts and timing devices connect over `wss://` through the lab's border Nginx, which only lets clients with a certificate from our device CA through. Each device then logs in to the broker as its own user, and the ACLs check that user, so a kart can only use its own topics ([ADR-0004](docs/adr/0004-device-access-to-the-broker.md)). The timing device may only publish to `laps`. Browser clients (pit wall) connect through the WebSocket listener and may only subscribe to `live`, `status` and `laps`.
 
 ---
 
