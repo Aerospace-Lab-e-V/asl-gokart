@@ -57,7 +57,10 @@ sign-in. The kart never needs a stop to pick up a change.
 - **Automatic sign-out to `GUEST`:** when the kart is switched off, when the whole Pi restarts, and after 10 minutes at
   standstill. This way a forgotten sign-out does not count the next person's drive for the wrong driver.
   After a power cut the server may still have the old driver's retained profile, so the kart always boots as `GUEST`
-  and ignores it.
+  and ignores it. Once connected after boot, the kart publishes a sign-out on `kart/{id}/driver`, and `command-api`
+  clears the retained profile, so the server no longer counts the old driver as signed in on that kart.
+- **A driver is signed in on one kart at most.** A sign-in on another kart signs them out of the first one:
+  `command-api` publishes an empty profile there, and that kart drops to `GUEST` with the limit ramping down.
 - **A restart of only the headunit app or kart-agent keeps the driver signed in**, so a crash or an update does not
   change the limits or the attribution in the middle of a drive. kart-agent therefore has to keep the active driver
   across its own restart, but not across a reboot.
@@ -73,8 +76,9 @@ Everyone links their own keys, without an approval. It works like device enrollm
 2. **Confirm.** They open the link on their phone, sign in to the portal with the lab SSO and confirm that the key
    should be linked to their account. The page names the kart that shows the code. An admin can pick another user
    instead.
-3. **Done.** The kart receives the profile and signs the driver in. If it is moving by then, they tap the key again at
-   the next stop.
+3. **Done.** The key is linked. The kart stays in `GUEST` and the headunit asks to tap the key again; that tap signs the
+   driver in like any other sign-in, at standstill. Confirming never signs anyone in by itself, because someone else
+   may be sitting in the kart by then.
 
 This proves that the person has both the key and the account, and needs no second reader.
 
@@ -88,6 +92,8 @@ This proves that the person has both the key and the account, and needs no secon
 - Past sessions, laps and stats stay with the driver. They are stored per user, not per key.
 - **Admins can deactivate a user in the portal.** None of the user's keys work from then on. This is needed because
   disabling the lab account alone does not stop a key: the kart's sign-in asks our database, not Keycloak.
+  If the user is signed in at that moment, deactivating works like unlinking: the kart goes back to `GUEST` while
+  driving, and the limit ramps down.
 - Linking, unlinking and deactivating are audited like profile changes.
 
 ### Roles
@@ -195,7 +201,9 @@ after the ack. Only `command-api` may publish to `profile` and `driver/result`. 
 ### Only admins link keys
 - Pros: an admin checks every key that is handed out.
 - Cons: an admin has to be there for every new driver and every replacement key.
-- Rejected. A new account only gets the `GUEST` limit, so linking a key gives nobody more than they already had.
+- Rejected. A new account only gets the `GUEST` limit, so linking a key to it gives nobody more than they already had.
+  For an account with a raised limit, approving links would not help: its owner can copy their own key just by reading
+  it (see Consequences).
 
 ### Keys with real cryptography (e.g. NTAG 424 DNA)
 - Pros: the key cannot be copied by reading it.
@@ -237,6 +245,9 @@ after the ack. Only `command-api` may publish to `profile` and `driver/result`. 
 - **An RFID key is weak proof of identity, and we accept that for now, also for `ENGINEER`.** Only its identifier is
   checked, so anyone who can read the key can copy it, and a lost key works until it is unlinked. Engineering mode is
   already reachable with one PIN shared by everyone who knows it, so a copied key adds little risk there.
+- **A raised limit passes to anyone holding a key of that account**, whether a second linked key or a copy. Their
+  drives are attributed to the key's owner, who is responsible for them. If this becomes a problem, keys with real
+  cryptography (see above) are the upgrade path.
 - **Use of the PIN is not tied to a person**, also not while the kart is online.
 - A link code confirmed by the wrong person gives someone else's key their rights. The confirmation page has to say
   clearly which kart the key was tapped on.
