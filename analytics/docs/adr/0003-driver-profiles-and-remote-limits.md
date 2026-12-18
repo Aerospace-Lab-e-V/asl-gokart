@@ -4,28 +4,28 @@
 Proposed
 
 ## Date
-2026-11-25
+2026-11-25, rewritten 2026-12-18 (sign-in by RFID key, roles, profile contents, online portal)
 
 ## Context
-The pit crew wants to adapt a kart to its driver from the pit lane: lower the speed limit or pick a gentler drive
-mode for an inexperienced driver, and raise them again later. Two ways to do that were considered:
+The pit crew wants to adapt a kart to its driver from the pit lane: lower the speed limit for an inexperienced driver,
+and raise it again later. Drivers want their own stats and settings. Two ways to adapt the kart were considered:
 
-- **Remote control:** an admin sets individual parameters (speed limit, drive mode) on a kart.
-- **Driver profiles:** every driver has a profile with constraints such as a maximum speed. An admin changes the
-  profile (for example the skill level), and the kart the driver is signed into picks up the new limits.
+- **Remote control:** an admin sets individual parameters, such as the speed limit, on a kart.
+- **Driver profiles:** every driver has a profile with their limits. An admin changes the profile, and the kart the
+  driver is signed into picks up the new limits.
 
 ADR-0002 already decided that kart-agent owns the active driver and that profiles do not gate driving. It left open
-where profiles are created and managed. This ADR closes that.
+where profiles are created and managed. This ADR closes that, and also settles how drivers sign in, which roles exist,
+what a profile contains and where it is managed. The features are tracked in #202 and its sub-issues.
 
 Constraints today:
 
 - **Limits are not enforceable on the kart yet.** `zc_throttle` is not connected to the ecosystem and runs with
   hard-coded limits. Its integration comes later. Speed limit and drive mode are dead UI on the headunit.
-- **What the Pi can enforce today** is what the headunit controls itself, for example unlocking admin or engineering
-  mode for a signed-in user with the right to it, instead of typing the admin PIN.
-- **The roles and rights model is not designed yet.** It gets its own planning. Roles (driver, engineer, admin), skill
-  levels (amateur, intermediate, pro) and the limits per skill level appear here only as examples.
-- **Where the pit management interface lives** (pit wall, a separate app, …) is also planned separately.
+- **What the Pi can enforce today** is what the headunit controls itself, for example unlocking engineering mode for a
+  signed-in user with the right to it. Today that is the headunit's admin mode, unlocked with a PIN.
+- **Only Grafana uses the lab SSO so far.** The pit wall has no sign-in and is reachable only from the lab network and
+  the VPN ([ADR-0004](0004-device-access-to-the-broker.md)).
 
 ## Decision
 
@@ -34,10 +34,59 @@ A driver's profile defines the limits for that driver. Admins change profiles, n
 directly. A profile change reaches the kart the driver is signed into **while driving**, without sign-out and
 sign-in. The kart never needs a stop to pick up a change.
 
-- **Gains:** one source of truth per driver; changing a skill level updates every derived limit at once; the audit
-  log shows who changed which driver, not just which kart.
+- **Gains:** one source of truth per driver; the audit log shows who changed which driver, not just which kart.
 - **Open:** a temporary per-kart override on top of the profile (for example "20 km/h for all karts" under a yellow
   flag). If added, the stricter of profile and override wins.
+
+### Signing in with a personal RFID key
+- **Everyone has their own RFID key**, a chip or a card (e.g. NTAG215). Its identifier is linked to the person's lab
+  account. The kart has an RFID reader (e.g. PN532 NFC module V3), read by kart-agent like the other devices on the Pi
+  (ADR-0002).
+- **The key is the only way to sign in on the kart.** There is no password, lab account or passkey sign-in on the
+  headunit. The lab SSO is used only in the online portal.
+- **`GUEST` is the default.** With nobody signed in, or when sign-in fails (kart offline, unknown key), the kart runs
+  as `GUEST`: it drives with the most restrictive limit set, and the session is logged without a driver. This keeps
+  ADR-0002's "profiles do not gate driving".
+- **Sign-in needs the server.** The kart asks analytics for the profile that belongs to the key, and the driver counts
+  as signed in only once the profile has arrived. There is no offline sign-in and no cache of other drivers' profiles
+  on the kart.
+- **Link loss while signed in** keeps the current driver and their current limits. Changes made meanwhile arrive
+  after the reconnect, through the retained profile message, and ramp in as usual.
+- kart-agent owns the active driver (ADR-0002). It stamps sign-in and sign-out into the log and the uplink as timed
+  events, so sessions and laps stay attributable.
+
+### Roles
+A user can have more than one role.
+
+| Role | On the kart | In the online portal |
+|---|---|---|
+| `GUEST` | Default without sign-in; most restrictive limits | — |
+| `DRIVER` | Drives with the limits and settings of their profile | Own stats, own nickname and picture |
+| `ENGINEER` | Can use engineering mode | Logs accidents |
+| `ADMIN` | Does not exist on the kart | Changes the admin-only profile values, edits race tracks, logs accidents |
+
+- **`DRIVER` and `ENGINEER` together:** the user chooses at sign-in whether to drive normally or switch to engineering
+  mode.
+- **The PIN stays as a fallback** to unlock engineering mode when the kart has no connection to analytics.
+
+### What a profile contains
+| Value | Changed by | Stored |
+|---|---|---|
+| Maximum allowed speed, or no limit | Admin | Online |
+| Real name | Taken from the lab account | Online |
+| Nickname | The driver | Online |
+| Profile picture; without one, the initials from the lab account on a random colour | The driver | Online |
+| Last used system settings: drive page style, drive mode, lighting | Remembered automatically | Only on the headunit |
+
+- **The headunit shows the maximum speed as a traffic sign:** a speed limit sign, or the "no limit" sign. "No limit"
+  only means that the profile sets none. The kart's own hard bounds always apply.
+- **System settings are restored at the next sign-in on the same kart.** They never leave the headunit. The first
+  version of ADR-0002 had them in the profile as an opaque `ui` object; it is updated to match.
+- **Drive mode is the driver's choice**, not a limit set by an admin.
+
+**Personal stats** are kept per driver and gokart: distance, top and average speed, fastest lap per track, energy used,
+peak power, driving time and number of drives. They come from the sessions and laps attributed to the driver. Accidents
+belong to the stats too, but engineers and admins enter them by hand in the portal, on a 2D map of the vehicle.
 
 ### Limits ramp in both directions
 While the kart is moving, the effective limit never jumps:
@@ -51,46 +100,39 @@ While the kart is moving, the effective limit never jumps:
 - Which component runs the ramp (`zc_throttle` itself or kart-agent) is open and decided with the `zc_throttle`
   integration. Wherever it runs, the kart enforces its own hard bounds and never trusts the server alone.
 
-### Signing in on the kart
-- **No password is typed on the headunit.** The sign-in method (NFC tag, phone, pick from a list with a second
-  factor, …) is open.
-- **Sign-in needs the server.** The kart asks analytics for the driver's profile and the driver counts as signed in
-  only once the profile has arrived. There is no offline sign-in and no cache of other drivers' profiles on the kart.
-- **No driver means restrictive limits, not no driving.** With nobody signed in, or when sign-in fails (kart offline,
-  unknown user), the kart drives with the most restrictive limit set. The session is logged without a driver.
-  This keeps ADR-0002's "profiles do not gate driving".
-- **Link loss while signed in** keeps the current driver and their current limits. Changes made meanwhile arrive
-  after the reconnect, through the retained profile message, and ramp in as usual.
-- kart-agent owns the active driver (ADR-0002). It stamps sign-in and sign-out into the log and the uplink as timed
-  events, so sessions and laps stay attributable.
+### One online portal, which includes the pit wall
+- **Profiles, stats and admin functions live in one online portal** (#251, name not decided yet). It is also the
+  management interface that [ADR-0004](0004-device-access-to-the-broker.md) plans for approving device enrollments.
+- **The pit wall becomes part of the portal.** There is no separate pit wall app afterwards, and the live view sits
+  behind the lab SSO as well.
+- **Grafana stays a separate site.** It already uses the lab SSO.
 
 ### Where users, profiles and rights live
-- **Our own database in analytics** (the existing Postgres/TimescaleDB instance, own schema) holds users, profiles,
-  and later roles and rights. Authorization decisions are made from this database, not from an identity provider.
-- **Keycloak stays for SSO on the web services** (pit wall, pit-api, Grafana, the future management interface). It
-  only answers *who* someone is. Users are linked to their Keycloak identity; roles and rights are never maintained
-  in Keycloak.
-- **For now:** a few demo users seeded into our database, without Keycloak. The demo users are made up; no real
-  names or contact data go into the repository.
+- **Our own database in analytics** (the existing Postgres/TimescaleDB instance, own schema) holds users, their RFID
+  keys, profiles and roles. Authorization decisions are made from this database, not from an identity provider.
+- **Keycloak does SSO for the web services** (the portal, pit-api, Grafana). It only answers *who* someone is and
+  provides the real name. Users are linked to their Keycloak identity; roles are never maintained in Keycloak.
+- **Until the portal has SSO:** a few demo users seeded into our database, without Keycloak. The demo users are made
+  up; no real names, contact data or key identifiers go into the repository.
 - `command-api` is the only writer of profiles and the only publisher to the kart. Every change is audited (who,
   which driver, old/new values, when), as planned for parameter writes.
 
 ### MQTT (draft)
 | Topic | Direction | QoS | Content |
 |---|---|---|---|
-| `kart/{id}/driver` | kart → cloud | 1 | sign-in request, sign-out, with timestamp |
-| `kart/{id}/profile` | cloud → kart | 1, retained | the signed-in driver's effective profile (limits, rights); empty when nobody is signed in |
+| `kart/{id}/driver` | kart → cloud | 1 | sign-in request with the key's identifier, sign-out, with timestamp |
+| `kart/{id}/profile` | cloud → kart | 1, retained | the signed-in driver's effective profile (limits, roles, name and picture to show); empty when nobody is signed in |
 
 The kart acknowledges each applied profile on `kart/{id}/cmd/ack`. `command-api` reports a change as applied only
 after the ack. Only `command-api` may publish to `profile`. The messages are defined in `commands.proto` (second
 reviewer required).
 
 ### Phases
-1. **Now:** users and profiles in our database, sign-in on the kart, live profile delivery, attribution of sessions
-   and laps, and what the Pi can enforce itself (unlocking admin or engineering mode for users with that right).
-   Limits are delivered, shown on the headunit and logged, but **not applied** to the drivetrain.
+1. **First:** users, roles and profiles in our database, RFID sign-in on the kart, live profile delivery, attribution
+   of sessions and laps, and what the Pi can enforce itself (engineering mode for `ENGINEER`). Limits are delivered,
+   shown on the headunit and logged, but **not applied** to the drivetrain.
 2. **With the `zc_throttle` integration:** limits are applied, with the ramp and the kart's own hard bounds.
-3. **Separately planned:** roles and rights model, the pit management interface, Keycloak SSO for the web services.
+3. **Separately planned:** the online portal with Keycloak SSO, including the move of the pit wall.
 
 ## Alternatives considered
 
@@ -99,6 +141,26 @@ reviewer required).
 - Cons: limits follow the kart, not the driver. After a driver swap someone has to remember to reset them; the
   audit log cannot say which driver a limit was meant for.
 - Rejected as the main mechanism. A temporary override on top of profiles is still open (see above).
+
+### Lab account or passkey sign-in on the headunit
+- Pros: no reader and no keys to hand out; proves who someone is better than a key identifier.
+- Cons: typing a password on a small touchscreen, or a passkey flow, at every driver swap.
+- Rejected. The lab account is used in the portal, where the key is linked to it.
+
+### Engineering mode without the PIN
+- Pros: one way in, always tied to a person.
+- Cons: sign-in needs the server, so nobody could reach engineering mode on a kart without a connection.
+- Rejected. The PIN stays as a fallback.
+
+### System settings in the online profile
+- Pros: they follow the driver to every kart.
+- Cons: preferences have to be synced and published to the kart along with the limits.
+- Rejected. Each headunit remembers them itself.
+
+### A separate management app next to the pit wall
+- Pros: the pit wall stays as it is.
+- Cons: two web apps to run and secure; the pit wall would still need its own SSO.
+- Rejected in favour of one portal.
 
 ### Apply profile changes only at the next sign-in
 - Pros: no ramp needed while driving.
@@ -112,21 +174,24 @@ reviewer required).
 - Pros: sign-in works without LTE.
 - Cons: profile changes and revoked rights could be ignored until the next sync; every driver's profile sits on
   every kart.
-- Rejected. Without the server the kart drives with restrictive limits instead.
+- Rejected. Without the server the kart drives as `GUEST` instead.
 
 ### Roles and rights in Keycloak
-- Rejected: our own database keeps the rights model under our control and close to the data it protects. Details
-  come with the roles and rights planning.
+- Rejected: our own database keeps the rights model under our control and close to the data it protects.
 
 ## Consequences
-- Driver attribution and admin-mode unlock become possible before any drivetrain integration.
+- Driver attribution and engineering mode by role become possible before any drivetrain integration.
 - Until `zc_throttle` is integrated, limits shown on the headunit are informational. The UI must make that clear and
   must not suggest that the kart enforces them.
-- A kart without LTE at the start of a session always drives with the most restrictive limits.
+- A kart without LTE at the start of a session always drives as `GUEST`, with the most restrictive limits.
+- **An RFID key is weak proof of identity.** If only its identifier is checked, anyone who can read the key can copy
+  it, and a lost key works until it is unlinked. That affects a driver's limits and, for engineers, engineering mode.
+- A driver's system settings do not follow them to another kart.
+- The kart needs new hardware, the RFID reader.
 - `commands.proto` gets its first messages; the broker ACLs get the `driver` and `profile` topics.
 - Follow-ups:
-  - roles and rights model (own planning)
-  - pit management interface (own planning)
-  - sign-in method on the kart
-  - ramp rates, restrictive default limits, and where the ramp runs (with the `zc_throttle` integration)
+  - how keys are linked to accounts, and unlinked when lost
+  - whether checking the key's identifier is enough for `ENGINEER`
+  - the online portal: name and architecture (#251)
+  - ramp rates, `GUEST` limits, and where the ramp runs (with the `zc_throttle` integration)
   - temporary per-kart override: yes or no

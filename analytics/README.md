@@ -24,8 +24,8 @@ Proxmox VE: Debian 13 VM (Docker Compose)
   MQTT broker ──► ingest ──► TimescaleDB ──► Grafana (history, near-live overview)
        │
        └──(MQTT over WebSocket)──► pit wall in the browser (real-time)
-  command-api ◄── pit management UI (to be planned): driver profiles, limits
-  own user DB: users, profiles, roles and rights
+  command-api ◄── online portal (planned, will include the pit wall): driver profiles, limits
+  own user DB: users, RFID keys, profiles, roles
 
 Lab Keycloak (UCS SSO, OIDC): sign-in for the web services, identity only
 ```
@@ -48,7 +48,7 @@ Lab Keycloak (UCS SSO, OIDC): sign-in for the web services, identity only
 | Live view (pit wall) | React + Vite SPA (Bun, TanStack Router/Query, Tailwind + daisyUI, Chart.js), MQTT over WebSocket straight from the broker; `pit-api` (Rust, axum) serves the recent past to seed the charts |
 | Dashboards | Grafana OSS on TimescaleDB (history, near-live overview) |
 | Session deep dive | Lichtblick / PlotJuggler (open MCAP files directly) |
-| Auth | The lab's Keycloak (UCS SSO) for the web services over OIDC, identity only; Grafana uses it already ([runbook, section 7](deploy/vm/README.md#7-grafana-sign-in-with-the-lab-sso)), the pit wall later. Users, driver profiles, roles and rights live in our own DB ([ADR-0003](docs/adr/0003-driver-profiles-and-remote-limits.md)) |
+| Auth | The lab's Keycloak (UCS SSO) for the web services over OIDC, identity only; Grafana uses it already ([runbook, section 7](deploy/vm/README.md#7-grafana-sign-in-with-the-lab-sso)), the pit wall once it is part of the online portal. Users, driver profiles and roles live in our own DB ([ADR-0003](docs/adr/0003-driver-profiles-and-remote-limits.md)) |
 | Platform | Docker Compose in a Debian 13 VM on Proxmox VE (DMZ); images on GHCR, pulled by a systemd timer |
 | Later | Parquet archive on S3-compatible storage, analysis tooling, MediaMTX for video, LoRa fallback link (ChirpStack if LoRaWAN) |
 
@@ -79,8 +79,7 @@ analytics/
 │   ├── lap-timing/        # (planned) GPS geofence → lap_crossings
 │   └── kart-sim/          # fake kart; replays recorded sessions
 ├── web/
-│   ├── pit-wall/    # real-time live view (Bun, React, Vite)
-│   └── param-app/   # (placeholder) pit management UI, location to be planned
+│   └── pit-wall/    # real-time live view (Bun, React, Vite); becomes part of the online portal (planned)
 ├── maps/            # offline map packs for the headunit: areas.yaml → PMTiles on the `maps` GitHub release
 ├── db/migrations/   # TimescaleDB schema, hypertables, continuous aggregates
 ├── grafana/
@@ -105,7 +104,7 @@ analytics/
 
 You don't need the kart to work on most of this. `kart-sim` simulates a kart driving laps on a placeholder track and publishes its telemetry through the real MQTT path. Replaying recorded sessions comes later.
 
-**Prerequisites:** Docker (with Compose). For working on the Rust code: Rust (stable) and the sero submodule (`git submodule update --init`, or clone with `--recursive`). For the pit wall: [Bun](https://bun.sh) (`buf` comes with its npm dependencies). Later: Node.js with `pnpm` (param-app), Git LFS.
+**Prerequisites:** Docker (with Compose). For working on the Rust code: Rust (stable) and the sero submodule (`git submodule update --init`, or clone with `--recursive`). For the pit wall: [Bun](https://bun.sh) (`buf` comes with its npm dependencies). Later: Git LFS.
 
 ### One-command demo
 
@@ -204,14 +203,6 @@ bun run dev          # http://localhost:5173, proxies /api → :8081 and /mqtt �
 
 To work on `pit-api` itself, stop its container and run `DATABASE_URL=postgres://pit_api_ro:pit_api@localhost:5432/telemetry cargo run -p pit-api`.
 
-Parameter app:
-
-```bash
-cd web/param-app
-pnpm install
-pnpm dev
-```
-
 > Exact commands will be updated as each component lands.
 
 ---
@@ -246,11 +237,11 @@ The ECU firmware accepts 4 subscribers per event.
 Subscribes to live and backfill topics and writes to TimescaleDB. Inserts are idempotent on `(session_id, seq)`, so live data and backfill can overlap safely and gaps fill in automatically. Lap crossings from `kart/+/laps` go to `lap_crossings`, idempotent on `crossing_id`.
 
 ### `command-api`
-The only path for changing what a kart is allowed to do. Admins change **driver profiles** (for example a skill level), not individual kart parameters: the kart a driver is signed into receives the new limits live and ramps to them, up or down, so the kart never brakes or gains power suddenly. Every request is authenticated (Keycloak SSO later; demo users for now), authorized from the roles and rights in our own database, logged (who, which driver, old/new values, when), published to the kart, and only reported as applied after the kart's acknowledgment.
+The only path for changing what a kart is allowed to do. Admins change **driver profiles** (for example the maximum speed), not individual kart parameters: the kart a driver is signed into receives the new limits live and ramps to them, up or down, so the kart never brakes or gains power suddenly. Every request is authenticated (Keycloak SSO later; demo users for now), authorized from the roles in our own database, logged (who, which driver, old/new values, when), published to the kart, and only reported as applied after the kart's acknowledgment.
 
-- **Sign-in on the kart** needs no password on the headunit (method to be decided) and needs the server: without a confirmed profile, or with nobody signed in, the kart drives with the most restrictive limits.
-- **Not enforced yet:** `zc_throttle` still runs hard-coded limits. Until it is integrated, limits are delivered, shown and logged only. What the Pi can enforce today, such as unlocking admin or engineering mode for users with that right, works from the start.
-- Roles and rights and the management interface are planned separately. Details: [ADR-0003](docs/adr/0003-driver-profiles-and-remote-limits.md).
+- **Sign-in on the kart** uses a personal RFID key and needs the server: without a confirmed profile, or with nobody signed in, the kart runs as `GUEST` with the most restrictive limits.
+- **Not enforced yet:** `zc_throttle` still runs hard-coded limits. Until it is integrated, limits are delivered, shown and logged only. What the Pi can enforce today, such as unlocking engineering mode for users with the `ENGINEER` role, works from the start.
+- Profiles and roles are managed in the online portal, which is planned separately. Details: [ADR-0003](docs/adr/0003-driver-profiles-and-remote-limits.md).
 
 ### `enroll`
 Device enrollment ([ADR-0004](docs/adr/0004-device-access-to-the-broker.md)). Holds the device CA, takes certificate signing requests from karts and timing devices behind the border Nginx (`/enroll/v1/requests`, lab network and VPN only for now), and answers each with a code the device shows. An admin approves by that code (`sudo kart-enroll approve <CODE>` on the VM); the service then creates the device's broker user and role in Mosquitto's dynamic security plugin (pinned to the device's client ID, only its own `kart/<id>/` topics) and signs a one-year client certificate for the approved ID. On every start it also keeps the internal broker users (`ingest`, `pit-wall`) and the roles in sync with this version. `kart-enroll disable <ID>` blocks a device at once.
@@ -349,6 +340,6 @@ Pre-release tags (`analytics-v1.2.0-rc.1`) are published but only deployed when 
 
 1. **Live MVP:** kart-agent with local logging (done: Sero, MCAP, live MQTT, packaged with the headunit), time sync, device enrollment and the `wss://` uplink (ADR-0004), MQTT, ingest, TimescaleDB, pit wall live view, basic Grafana dashboards.
 2. **Complete data:** backfill with sequence numbers, lap timing, session and lap-overlay dashboards.
-3. **Driver profiles:** own user DB with demo users, sign-in on the kart, live profile delivery, acknowledgments, audit log ([ADR-0003](docs/adr/0003-driver-profiles-and-remote-limits.md)). Limits are applied once `zc_throttle` is integrated.
-4. **Team access:** Keycloak SSO for the pit wall and pit-api (Grafana: done); roles and rights model; pit management interface.
+3. **Driver profiles:** own user DB with demo users, roles, RFID sign-in on the kart, live profile delivery, acknowledgments, audit log ([ADR-0003](docs/adr/0003-driver-profiles-and-remote-limits.md)). Limits are applied once `zc_throttle` is integrated.
+4. **Team access:** one online portal behind Keycloak SSO that includes the pit wall and manages driver profiles; SSO for pit-api. Grafana stays separate (SSO: done).
 5. **More data:** video (MediaMTX), LoRa fallback link, Parquet archive and analysis tooling.
