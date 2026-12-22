@@ -51,8 +51,8 @@ The guest limit has a default, and it can be raised or lowered for whoever is dr
   limit clearly, with a button that resets it.
 - **A change from the portal is only for now.** The portal refuses it while the kart is offline, and it expires if it
   is not delivered within seconds, so it can never reach a later guest after a reconnect.
-- **The default is a setting of the kart**, since it applies without a connection too. The kart's own hard bounds
-  always apply on top.
+- **The default is 15 km/h.** It is a setting of the kart, since it applies without a connection too. The kart's own
+  hard bounds always apply on top.
 - Every change is logged on the kart and, once it is connected, recorded in the audit log.
 
 ### Signing in with a personal RFID key
@@ -312,6 +312,5 @@ defined in `commands.proto` (second reviewer required).
 - Follow-ups:
   - whether the PIN should be limited or removed once RFID sign-in has proven itself
   - the online portal's name (#251)
-  - the default guest limit in km/h
   - whether the guest limit may be changed on the headunit while the kart is moving; until decided, only at standstill
   - ramp rates, and where the ramp runs (with the `zc_throttle` integration)
