@@ -8,27 +8,70 @@ Real-time telemetry and long-term analytics for our electric go-kart. Data from 
 
 ## Architecture
 
-```
-ECUs ──Sero/UDP──► Raspberry Pi: kart-agent (systemd service, ships with the headunit)
-                 ├─ subscribe to the zone controllers' Sero events → signals
-                 ├─ write everything to local session log (always)
-                 ├─ live: batch every ~50 ms → MQTT (QoS 0) ─────────┐
-                 ├─ backfill: upload log chunks when the link allows ┤
-                 ├─ commands: subscribe, validate, apply, ack        │
-                 └─ local API for the headunit: status, config, live │
-                                                                     ▼
-              LTE/5G hotspot → wss:// (443) → lab's border Nginx (DMZ):
-              device certificate required, then a per-device broker login (ADR-0004)
-                                                                     ▼
-Proxmox VE: Debian 13 VM (Docker Compose)
-  MQTT broker ──► ingest ──► TimescaleDB ──► Grafana (history, near-live overview)
-       │
-       └──(MQTT over WebSocket)──► pit wall in the browser (real-time)
-  command-api ◄── online portal (planned, will include the pit wall): driver profiles, limits
-  own user DB: users, RFID keys, profiles, roles
+```mermaid
+flowchart TB
+    subgraph kart["Kart"]
+        ecus["Zone controllers (ECUs)"]
+        sensors["USB GPS, RFID key reader"]
+        subgraph pi["Raspberry Pi"]
+            agent["kart-agent<br/>(systemd service)"]
+            headunit["Headunit<br/>(Electron app)"]
+            log[("Session log, MCAP<br/>source of truth")]
+        end
+    end
 
-Lab Keycloak (UCS SSO, OIDC): sign-in for the web services, identity only
+    timing["Trackside timing<br/>(speedcamera)"]
+    browser["Browser<br/>(pit wall, Grafana)"]
+    keycloak["Lab Keycloak<br/>(SSO, identity only)"]
+    nginx["Lab border Nginx (DMZ), TLS on 443<br/>/mqtt requires a device certificate"]
+
+    subgraph vm["Proxmox VE: Debian 13 VM (Docker Compose)"]
+        enroll["enroll<br/>(device CA, broker users)"]
+        broker["Mosquitto<br/>(per-device login, ACLs)"]
+        caddy["pit-wall<br/>(Caddy: web app, proxy)"]
+        ingest["ingest"]
+        pitapi["pit-api<br/>(read-only)"]
+        db[("TimescaleDB")]
+        grafana["Grafana<br/>(history, near-live)"]
+        commandapi["command-api"]
+        userdb[("User DB<br/>users, keys, profiles, roles")]
+    end
+
+    portal["Online portal<br/>(will include the pit wall)"]
+
+    ecus -->|"Sero/UDP events"| agent
+    ecus <-->|"Sero/UDP signals, commands"| headunit
+    sensors -->|"USB, SPI"| agent
+    agent -->|"every batch"| log
+    agent <-->|"local API: status, config,<br/>enrollment, live stream (SSE)"| headunit
+
+    agent -->|"LTE/5G, MQTT over wss:<br/>live (~50 ms batches, QoS 0), status"| nginx
+    timing <-->|"MQTT over wss:<br/>laps out, live and status in"| nginx
+    browser <-->|"https, wss"| nginx
+
+    nginx <-->|"/mqtt"| broker
+    nginx -->|"/enroll/<br/>(lab network, VPN)"| enroll
+    nginx <-->|"/ and /pit-wall/mqtt<br/>(lab network, VPN)"| caddy
+    nginx -->|"/grafana/"| grafana
+
+    enroll -->|"manages users, roles"| broker
+    broker -->|"live, status, laps"| ingest
+    broker -->|"live view:<br/>MQTT over WebSocket"| caddy
+    ingest --> db
+    db --> pitapi
+    pitapi -->|"/api: recent samples, laps"| caddy
+    db --> grafana
+    grafana -->|"OIDC sign-in"| keycloak
+
+    portal -.-> commandapi
+    commandapi -.->|"profiles, limits"| broker
+    commandapi -.-> userdb
+
+    classDef planned stroke-dasharray: 5 5
+    class portal,commandapi,userdb planned
 ```
+
+Dashed parts are planned. Also planned: backfill of log chunks from the kart, and remote commands, which kart-agent will validate, apply and acknowledge.
 
 **Latency target:** aim for ≤ 250 ms from ECU to the pit wall screen; 500 ms is the hard limit. Budget: 25–50 ms batching, 50–150 ms LTE uplink, ~5 ms border proxy and broker, leaving tens of milliseconds for the browser to decode and render. That is why the pit wall reads MQTT directly over WebSocket. Every path through Grafana adds a database poll or a fixed flush timer, which costs 100 ms to 1 s. LTE spikes cause gaps in the live view only; backfill restores them.
 
@@ -62,7 +105,7 @@ Lab Keycloak (UCS SSO, OIDC): sign-in for the web services, identity only
 analytics/
 ├── schema/          # Source of truth: signal catalog + protobuf definitions
 │   ├── signals.yaml # name, ECU, unit, scale, rate, limits
-│   ├── proto/       # telemetry.proto, commands.proto
+│   ├── proto/       # telemetry.proto, timing.proto, commands.proto (placeholder until command-api)
 │   └── buf.yaml     # lint + breaking-change checks
 ├── docs/adr/        # architecture decisions
 ├── crates/          # Rust workspace (server crates carry their own Dockerfile)
@@ -73,11 +116,11 @@ analytics/
 │   ├── kart-agent/        # runs on the Pi (dist/: systemd unit, example config)
 │   ├── ingest/            # MQTT → TimescaleDB, idempotent by (session, seq)
 │   ├── pit-api/           # read-only HTTP: recent samples for the pit wall charts
-│   ├── command-api/       # audited writes: driver profiles, parameters
+│   ├── command-api/       # (planned) audited writes: driver profiles, parameters
 │   ├── enroll/            # device enrollment: device CA, approval by code, per-device broker users (ADR-0004)
 │   ├── enroll-proto/      # enrollment wire format, shared by enroll and kart-agent
 │   ├── lap-timing/        # (planned) GPS geofence → lap_crossings
-│   └── kart-sim/          # fake kart; replays recorded sessions
+│   └── kart-sim/          # fake kart: publishes over MQTT, or plays the ECUs over Sero
 ├── web/
 │   └── pit-wall/    # real-time live view (Bun, React, Vite); becomes part of the online portal (planned)
 ├── maps/            # offline map packs for the headunit: areas.yaml → PMTiles on the `maps` GitHub release
@@ -89,13 +132,14 @@ analytics/
 │   ├── compose/     # Docker Compose stacks
 │   │   ├── compose.yml       # shared: broker, TimescaleDB, Grafana
 │   │   ├── compose.dev.yml   # local overrides (exposed ports, dev credentials)
-│   │   ├── compose.prod.yml  # prod overrides (ingest, command-api, restart policies, volumes)
+│   │   ├── compose.prod.yml  # prod overrides (GHCR images, enroll, restart policies, volumes)
+│   │   ├── pit-wall.config.example.json # pit wall runtime config with the read-only broker login
 │   │   ├── .env.example      # variable names only; the real .env is untracked
-│   │   └── timescaledb-init/ # first-start DB setup (read-only Grafana role)
-│   ├── mosquitto/   # broker config (dev: anonymous, prod: auth)
-│   ├── vm/          # production host: runbook, updater script, systemd units
+│   │   └── timescaledb-init/ # first-start DB setup (read-only roles for Grafana and pit-api)
+│   ├── mosquitto/   # broker config (dev: anonymous, prod: dynamic security plugin)
+│   ├── vm/          # production host: runbook, installer, updater, systemd units, border Nginx example
 │   └── bundle.Dockerfile # deploy bundle (compose + config) published next to the images
-└── testdata/sessions/      # small recorded sessions (Git LFS)
+└── testdata/sessions/      # (planned) small recorded sessions (Git LFS)
 ```
 
 ---
