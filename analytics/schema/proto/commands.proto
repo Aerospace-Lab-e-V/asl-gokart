@@ -4,5 +4,5 @@ package kart.commands.v1;
 
 // Parameter change requests (kart/{id}/cmd) and acknowledgments (kart/{id}/cmd/ack).
 // Driver profiles go on kart/{id}/profile, see docs/adr/0003-driver-profiles-and-remote-limits.md.
-// Not defined yet: arrives with command-api (roadmap step 3).
+// Not defined yet: arrives with driver sign-in and the portal's worker (docs/adr/0005-portal.md).
 // Safety-relevant: changes to this file need a second reviewer.

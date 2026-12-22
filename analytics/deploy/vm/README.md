@@ -328,6 +328,37 @@ Then sign in with the lab SSO in the browser. A dashboard that stops updating wh
 
 ---
 
+## 8. Portal sign-in with the lab SSO (ADR-0005)
+
+The portal is not deployed yet. This is what it needs from the lab admins, so it can be requested early.
+
+### 8.1 Keycloak client (lab admins)
+
+A second client next to Grafana's (section 7.1), in the same realm:
+
+| Setting | Value |
+|---|---|
+| Client type / ID | OpenID Connect, e.g. `kart-portal` |
+| Client authentication | on (confidential client, gives a secret) |
+| Authentication flow | *Standard flow* only |
+| Root URL | `https://<DEVICE_HOST>` |
+| Valid redirect URIs | `https://<DEVICE_HOST>/api/auth/callback/keycloak` |
+| Valid post logout redirect URIs | `https://<DEVICE_HOST>/` |
+| PKCE method (Advanced) | `S256` |
+
+The default client scopes (`profile`, `email`) are enough. The portal takes the real name from the account and links users by the account's Keycloak ID; roles are assigned in the portal.
+
+### 8.2 Border Nginx (lab admins)
+
+Two steps, at different times:
+
+1. **Before the portal is deployed:** update `location /` from [`border-nginx.example.conf`](border-nginx.example.conf). It now passes the host and protocol on, which the sign-in needs, and allows uploads up to 10 MB.
+2. **Only after the portal has replaced the pit wall:** remove the `allow`/`deny` lines from `location /` and `location = /pit-wall/mqtt`. Until then they are the only protection of the pit wall and its shared broker login.
+
+No new port or firewall rule is needed: the portal takes over port 8080.
+
+---
+
 ## Operations
 
 | Task | How |
@@ -367,4 +398,4 @@ Roles live outside the database, so `grafana_ro` and `pit_api_ro` survive the re
 
 ## Not done yet
 
-The pit wall outside the lab network and VPN, Keycloak SSO for the pit wall (Grafana has it, section 7), the management interface (approving enrollments there, public `/enroll/`), automatic certificate renewal. See the TODOs in `deploy/compose/compose.prod.yml` and `deploy/mosquitto/mosquitto.prod.conf`.
+The portal (section 8): the pit wall behind the lab SSO and outside the lab network and VPN, approving enrollments there, public `/enroll/`, automatic certificate renewal. See the TODOs in `deploy/compose/compose.prod.yml` and `deploy/mosquitto/mosquitto.prod.conf`.

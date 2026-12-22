@@ -2,10 +2,12 @@
 
 ## Status
 Accepted. Replaces the "mTLS and WireGuard" follow-up of [ADR-0001](0001-kart-agent-integration.md) and the WireGuard
-network in the README.
+network in the README. Browser access to the broker and the management interface are decided in
+[ADR-0005](0005-portal.md) (2026-12-22): short-lived logins per open page replace the shared `pit-wall` user, and the
+portal's worker takes the place of `command-api`.
 
 ## Date
-2026-11-27
+2026-11-27, device rights updated 2026-12-22
 
 ## Context
 Karts (kart-agent) and the trackside timing device (the speedcamera's kartlink plugin) publish to Mosquitto in the
@@ -77,7 +79,7 @@ Device rights (internal users as in the README's MQTT topic table):
 
 | User | Publishes | Subscribes |
 |---|---|---|
-| kart `<kart_id>` | `kart/<kart_id>/{live,backfill,alerts,status,cmd/ack,driver}` | `kart/<kart_id>/{cmd,profile}` |
+| kart `<kart_id>` | `kart/<kart_id>/{live,backfill,alerts,status,cmd/ack,driver}` | `kart/<kart_id>/{cmd,profile,driver/result,laps}` |
 | timing device `speedcamera-<device_id>` | `kart/+/laps` | `kart/+/live`, `kart/+/status` |
 
 ### Device certificates
