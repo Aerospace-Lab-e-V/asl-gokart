@@ -1,10 +1,11 @@
 # ADR-0003: Driver profiles and remote vehicle limits
 
 ## Status
-Proposed
+Accepted. The MQTT messages are still a draft.
 
 ## Date
-2026-11-25, rewritten 2026-12-18 (sign-in by RFID key, linking keys, roles, profile contents, online portal)
+2026-11-25, rewritten 2026-12-18 (sign-in by RFID key, linking keys, roles, profile contents, online portal), updated
+2026-12-22 (temporary guest limit, permission prompts on the headunit, who sees what, portal first)
 
 ## Context
 The pit crew wants to adapt a kart to its driver from the pit lane: lower the speed limit for an inexperienced driver,
@@ -35,8 +36,24 @@ directly. A profile change reaches the kart the driver is signed into **while dr
 sign-in. The kart never needs a stop to pick up a change.
 
 - **Gains:** one source of truth per driver; the audit log shows who changed which driver, not just which kart.
-- **Open:** a temporary per-kart override on top of the profile (for example "20 km/h for all karts" under a yellow
-  flag). If added, the stricter of profile and override wins.
+- **The one exception is `GUEST`**, which has no profile. Its limit can be changed temporarily, see below.
+
+### A temporary guest limit
+Visitors without a lab account all drive as `GUEST`, and their laps are recorded as driven by a guest, without a name.
+The guest limit has a default, and it can be raised or lowered for whoever is driving as a guest right now.
+
+- **From two places:** on the headunit, also without a connection, and by an admin in the portal.
+- **kart-agent owns the value**, because it has to work offline. The latest change to reach the kart wins.
+- **It goes back to the default by itself** when the kart is switched off or the Pi restarts, when a driver signs in,
+  and after 10 minutes at standstill. Guests never sign out, so without this the next guest would inherit a raised
+  limit.
+- **A quick swap of guests within those 10 minutes keeps the limit.** The headunit therefore shows a changed guest
+  limit clearly, with a button that resets it.
+- **A change from the portal is only for now.** The portal refuses it while the kart is offline, and it expires if it
+  is not delivered within seconds, so it can never reach a later guest after a reconnect.
+- **The default is a setting of the kart**, since it applies without a connection too. The kart's own hard bounds
+  always apply on top.
+- Every change is logged on the kart and, once it is connected, recorded in the audit log.
 
 ### Signing in with a personal RFID key
 - **Everyone has their own RFID key**, a chip or a card (e.g. NTAG215). Its identifier is linked to the person's lab
@@ -57,15 +74,32 @@ sign-in. The kart never needs a stop to pick up a change.
 - **Automatic sign-out to `GUEST`:** when the kart is switched off, when the whole Pi restarts, and after 10 minutes at
   standstill. This way a forgotten sign-out does not count the next person's drive for the wrong driver.
   After a power cut the server may still have the old driver's retained profile, so the kart always boots as `GUEST`
-  and ignores it. Once connected after boot, the kart publishes a sign-out on `kart/{id}/driver`, and `command-api`
+  and ignores it. Once connected after boot, the kart publishes a sign-out on `kart/{id}/driver`, and the server
   clears the retained profile, so the server no longer counts the old driver as signed in on that kart.
 - **A driver is signed in on one kart at most.** A sign-in on another kart signs them out of the first one:
-  `command-api` publishes an empty profile there, and that kart drops to `GUEST` with the limit ramping down.
+  the server publishes an empty profile there, and that kart drops to `GUEST` with the limit ramping down.
 - **A restart of only the headunit app or kart-agent keeps the driver signed in**, so a crash or an update does not
   change the limits or the attribution in the middle of a drive. kart-agent therefore has to keep the active driver
   across its own restart, but not across a reboot.
 - kart-agent owns the active driver (ADR-0002). It stamps sign-in and sign-out into the log and the uplink as timed
   events, so sessions and laps stay attributable.
+
+### Permission prompts on the headunit
+Some actions on the headunit need a right that the current driver does not have. The headunit then says so and asks
+someone who has the right to tap their key, like the administrator prompt on Windows.
+
+| Action | Who can approve it with a key |
+|---|---|
+| Change the guest limit | `ADMIN` |
+| Unlock engineering mode | `ENGINEER` |
+
+- **A tap approves this one action, once.** It does not sign anyone in, and the current driver stays signed in.
+- **While a prompt is open, a tap only answers the prompt.** It never signs in, switches or signs out. The prompt
+  closes by itself after a short time.
+- **The server decides.** The kart sends the key's identifier and the action, and the server answers yes or no. The
+  audit log records who approved what.
+- **The PIN is always offered as well** and approves every action. Without a connection it is the only way, so nothing
+  on the kart depends on being online. Use of the PIN is logged, but not tied to a person.
 
 ### Linking a key to an account
 Everyone links their own keys, without an approval. It works like device enrollment
@@ -103,15 +137,27 @@ user can have more than one role.
 
 | Role | On the kart | In the online portal |
 |---|---|---|
-| `GUEST` | Default without sign-in; most restrictive limits | — |
+| `GUEST` | Default without sign-in; the guest limit | — |
 | `DRIVER` | Drives with the limits and settings of their profile | Own stats, own nickname and picture, own keys |
-| `ENGINEER` | Can use engineering mode | Logs accidents |
-| `ADMIN` | Does not exist on the kart | Changes the admin-only profile values and roles, links and unlinks any key, deactivates users, edits race tracks, logs accidents |
+| `ENGINEER` | Can use engineering mode and unlock it for others | Logs accidents |
+| `ADMIN` | Approves changes to the guest limit; nothing else | Changes the admin-only profile values, the temporary guest limit and roles, links and unlinks any key, deactivates users, approves devices, edits race tracks, logs accidents |
 
 - **`DRIVER` and `ENGINEER` together:** the user chooses at sign-in whether to drive normally or switch to engineering
   mode.
 - **The PIN keeps working for now, online and offline.** It unlocks engineering mode without a sign-in, for example when
   the kart has no connection to analytics or an engineer has no key at hand.
+
+### Who sees what in the portal
+The portal is open within the team. Nothing is visible without signing in.
+
+| Visible to | What |
+|---|---|
+| Everyone signed in | Live view, sessions and laps, leaderboards, accidents and who caused them, every driver's real name, nickname, picture and stats |
+| The driver and admins | The driver's keys and speed limit |
+| Admins | Audit log, roles, devices |
+
+**When someone leaves the lab**, an admin deactivates their account. Their laps, stats and accidents stay under their
+name.
 
 ### What a profile contains
 | Value | Changed by | Stored |
@@ -130,7 +176,9 @@ user can have more than one role.
 
 **Personal stats** are kept per driver and gokart: distance, top and average speed, fastest lap per track, energy used,
 peak power, driving time and number of drives. They come from the sessions and laps attributed to the driver. Accidents
-belong to the stats too, but engineers and admins enter them by hand in the portal, on a 2D map of the vehicle.
+belong to the stats too, but engineers and admins enter them by hand in the portal, on a 2D map of the vehicle. The
+accident log is there for fun: kart, date, driver or guest, description, photos and marked spots. It does not track
+repairs.
 
 ### Limits ramp in both directions
 While the kart is moving, the effective limit never jumps:
@@ -156,29 +204,31 @@ While the kart is moving, the effective limit never jumps:
   keys, profiles and roles. Authorization decisions are made from this database, not from an identity provider.
 - **Keycloak does SSO for the web services** (the portal, pit-api, Grafana). It only answers *who* someone is and
   provides the real name. Users are linked to their Keycloak identity; roles are never maintained in Keycloak.
-- **Until the portal has SSO:** a few demo users seeded into our database, without Keycloak. The demo users are made
-  up; no real names, contact data or key identifiers go into the repository.
-- `command-api` is the only writer of profiles and the only publisher to the kart. Every change is audited (who,
+- **Development** uses a local Keycloak with made-up users. No real names, contact data or key identifiers go into the
+  repository.
+- The portal is the only writer of profiles, and its worker process is the only publisher to the kart
+  ([ADR-0005](0005-portal.md); earlier versions called this `command-api`). Every change is audited (who,
   which driver, old/new values, when), as planned for parameter writes.
 
 ### MQTT (draft)
 | Topic | Direction | QoS | Content |
 |---|---|---|---|
-| `kart/{id}/driver` | kart → cloud | 1 | sign-in request with the key's identifier, sign-out, with timestamp |
-| `kart/{id}/driver/result` | cloud → kart | 1 | answer to a sign-in that fails: unknown key with its link code, or deactivated user |
+| `kart/{id}/driver` | kart → cloud | 1 | sign-in request with the key's identifier, sign-out, request to approve an action, change of the guest limit; with timestamp |
+| `kart/{id}/driver/result` | cloud → kart | 1 | answer to a sign-in that fails (unknown key with its link code, or deactivated user) or to a request to approve an action |
+| `kart/{id}/cmd` | cloud → kart | 1, expires | temporary guest limit set in the portal |
 | `kart/{id}/profile` | cloud → kart | 1, retained | the signed-in driver's effective profile (limits, roles, name and picture to show); empty when nobody is signed in |
 
-The kart acknowledges each applied profile on `kart/{id}/cmd/ack`. `command-api` reports a change as applied only
-after the ack. Only `command-api` may publish to `profile` and `driver/result`. The messages are defined in
-`commands.proto` (second reviewer required).
+The kart acknowledges each applied profile and guest limit on `kart/{id}/cmd/ack`. The portal reports a change as
+applied only after the ack. Only its worker may publish to `profile`, `driver/result` and `cmd`. The messages are
+defined in `commands.proto` (second reviewer required).
 
 ### Phases
-1. **First:** users, roles and profiles in our database, RFID sign-in on the kart, live profile delivery, attribution
-   of sessions and laps, and what the Pi can enforce itself (engineering mode for `ENGINEER`). Limits are delivered,
-   shown on the headunit and logged, but **not applied** to the drivetrain.
-2. **With the `zc_throttle` integration:** limits are applied, with the ramp and the kart's own hard bounds.
-3. **Separately planned:** the online portal with Keycloak SSO, including the move of the pit wall. Linking keys needs it;
-   until then, the keys of the demo users are entered in the database by hand.
+1. **The portal** ([ADR-0005](0005-portal.md)): lab SSO, users and roles, and the pit wall moved into it. Linking keys
+   needs it, so it comes first.
+2. **On the kart:** RFID sign-in and linking, attribution of sessions and laps, live profile delivery, the temporary
+   guest limit, and what the Pi can enforce itself (engineering mode for `ENGINEER`). Limits are delivered, shown on the
+   headunit and logged, but **not applied** to the drivetrain.
+3. **With the `zc_throttle` integration:** limits are applied, with the ramp and the kart's own hard bounds.
 
 ## Alternatives considered
 
@@ -186,7 +236,7 @@ after the ack. Only `command-api` may publish to `profile` and `driver/result`. 
 - Pros: simplest command path; no sign-in on the kart.
 - Cons: limits follow the kart, not the driver. After a driver swap someone has to remember to reset them; the
   audit log cannot say which driver a limit was meant for.
-- Rejected as the main mechanism. A temporary override on top of profiles is still open (see above).
+- Rejected as the main mechanism. It exists only for `GUEST`, as the temporary guest limit (see above).
 
 ### Lab account or passkey sign-in on the headunit
 - Pros: no reader and no keys to hand out; proves who someone is better than a key identifier.
@@ -241,10 +291,12 @@ after the ack. Only `command-api` may publish to `profile` and `driver/result`. 
 - Driver attribution and engineering mode by role become possible before any drivetrain integration.
 - Until `zc_throttle` is integrated, limits shown on the headunit are informational. The UI must make that clear and
   must not suggest that the kart enforces them.
-- A kart without LTE at the start of a session always drives as `GUEST`, with the most restrictive limits.
+- A kart without LTE at the start of a session always drives as `GUEST`, with the guest limit.
 - **An RFID key is weak proof of identity, and we accept that for now, also for `ENGINEER`.** Only its identifier is
   checked, so anyone who can read the key can copy it, and a lost key works until it is unlinked. Engineering mode is
   already reachable with one PIN shared by everyone who knows it, so a copied key adds little risk there.
+- **A copied admin key can raise the guest limit.** Accepted for the same reason: the shared PIN allows the same, and an
+  approval by key at least shows in the audit log whose key it was.
 - **A raised limit passes to anyone holding a key of that account**, whether a second linked key or a copy. Their
   drives are attributed to the key's owner, who is responsible for them. If this becomes a problem, keys with real
   cryptography (see above) are the upgrade path.
@@ -259,6 +311,7 @@ after the ack. Only `command-api` may publish to `profile` and `driver/result`. 
   `profile` topics.
 - Follow-ups:
   - whether the PIN should be limited or removed once RFID sign-in has proven itself
-  - the online portal: name and architecture (#251)
-  - ramp rates, `GUEST` limits, and where the ramp runs (with the `zc_throttle` integration)
-  - temporary per-kart override: yes or no
+  - the online portal's name (#251)
+  - the default guest limit in km/h
+  - whether the guest limit may be changed on the headunit while the kart is moving; until decided, only at standstill
+  - ramp rates, and where the ramp runs (with the `zc_throttle` integration)

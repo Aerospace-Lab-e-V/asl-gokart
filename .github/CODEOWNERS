@@ -1,0 +1,5 @@
+# Safety-relevant code: a second person reviews it (analytics/README.md, Conventions).
+/analytics/schema/proto/commands.proto  @LeoLTM @iaxon @mad201802
+/analytics/crates/kart-agent/           @LeoLTM @iaxon @mad201802
+/analytics/crates/enroll/               @LeoLTM @iaxon @mad201802
+/analytics/crates/enroll-proto/         @LeoLTM @iaxon @mad201802

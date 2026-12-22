@@ -33,11 +33,10 @@ flowchart TB
         pitapi["pit-api<br/>(read-only)"]
         db[("TimescaleDB")]
         grafana["Grafana<br/>(history, near-live)"]
-        commandapi["command-api"]
-        userdb[("User DB<br/>users, keys, profiles, roles")]
+        portal["Portal, Next.js<br/>(will include the pit wall)"]
+        worker["Portal worker<br/>(sign-ins, limits)"]
+        userdb[("Portal schema<br/>users, keys, profiles, roles")]
     end
-
-    portal["Online portal<br/>(will include the pit wall)"]
 
     ecus -->|"Sero/UDP events"| agent
     ecus <-->|"Sero/UDP signals, commands"| headunit
@@ -63,12 +62,15 @@ flowchart TB
     db --> grafana
     grafana -->|"OIDC sign-in"| keycloak
 
-    portal -.-> commandapi
-    commandapi -.->|"profiles, limits"| broker
-    commandapi -.-> userdb
+    caddy -.-> portal
+    portal -.->|"OIDC sign-in"| keycloak
+    portal -.-> userdb
+    portal -.->|"short-lived broker logins"| enroll
+    userdb -.-> worker
+    worker <-.->|"profiles, limits, sign-ins"| broker
 
     classDef planned stroke-dasharray: 5 5
-    class portal,commandapi,userdb planned
+    class portal,worker,userdb planned
 ```
 
 Dashed parts are planned. Also planned: backfill of log chunks from the kart, and remote commands, which kart-agent will validate, apply and acknowledge.
@@ -89,6 +91,7 @@ Dashed parts are planned. Also planned: backfill of log chunks from the kart, an
 | Broker | Mosquitto (or NanoMQ) |
 | Time-series DB | TimescaleDB |
 | Live view (pit wall) | React + Vite SPA (Bun, TanStack Router/Query, Tailwind + daisyUI, Chart.js), MQTT over WebSocket straight from the broker; `pit-api` (Rust, axum) serves the recent past to seed the charts |
+| Portal (planned) | TypeScript: Next.js, tRPC, Drizzle, better-auth, Tailwind + shadcn/ui; includes the pit wall and replaces `pit-api` ([ADR-0005](docs/adr/0005-portal.md)) |
 | Dashboards | Grafana OSS on TimescaleDB (history, near-live overview) |
 | Session deep dive | Lichtblick / PlotJuggler (open MCAP files directly) |
 | Auth | The lab's Keycloak (UCS SSO) for the web services over OIDC, identity only; Grafana uses it already ([runbook, section 7](deploy/vm/README.md#7-grafana-sign-in-with-the-lab-sso)), the pit wall once it is part of the online portal. Users, driver profiles and roles live in our own DB ([ADR-0003](docs/adr/0003-driver-profiles-and-remote-limits.md)) |
@@ -105,7 +108,7 @@ Dashed parts are planned. Also planned: backfill of log chunks from the kart, an
 analytics/
 ├── schema/          # Source of truth: signal catalog + protobuf definitions
 │   ├── signals.yaml # name, ECU, unit, scale, rate, limits
-│   ├── proto/       # telemetry.proto, timing.proto, commands.proto (placeholder until command-api)
+│   ├── proto/       # telemetry.proto, timing.proto, commands.proto (placeholder until driver sign-in)
 │   └── buf.yaml     # lint + breaking-change checks
 ├── docs/adr/        # architecture decisions
 ├── crates/          # Rust workspace (server crates carry their own Dockerfile)
@@ -116,13 +119,13 @@ analytics/
 │   ├── kart-agent/        # runs on the Pi (dist/: systemd unit, example config)
 │   ├── ingest/            # MQTT → TimescaleDB, idempotent by (session, seq)
 │   ├── pit-api/           # read-only HTTP: recent samples for the pit wall charts
-│   ├── command-api/       # (planned) audited writes: driver profiles, parameters
 │   ├── enroll/            # device enrollment: device CA, approval by code, per-device broker users (ADR-0004)
 │   ├── enroll-proto/      # enrollment wire format, shared by enroll and kart-agent
 │   ├── lap-timing/        # (planned) GPS geofence → lap_crossings
 │   └── kart-sim/          # fake kart: publishes over MQTT, or plays the ECUs over Sero
 ├── web/
-│   └── pit-wall/    # real-time live view (Bun, React, Vite); becomes part of the online portal (planned)
+│   ├── portal/      # (planned) web portal and its worker (ADR-0005)
+│   └── pit-wall/    # real-time live view (Bun, React, Vite); becomes part of the portal
 ├── maps/            # offline map packs for the headunit: areas.yaml → PMTiles on the `maps` GitHub release
 ├── db/migrations/   # TimescaleDB schema, hypertables, continuous aggregates
 ├── grafana/
@@ -295,12 +298,13 @@ The ECU firmware accepts 4 subscribers per event.
 ### `ingest`
 Subscribes to live and backfill topics and writes to TimescaleDB. Inserts are idempotent on `(session_id, seq)`, so live data and backfill can overlap safely and gaps fill in automatically. Lap crossings from `kart/+/laps` go to `lap_crossings`, idempotent on `crossing_id`.
 
-### `command-api`
-The only path for changing what a kart is allowed to do. Admins change **driver profiles** (for example the maximum speed), not individual kart parameters: the kart a driver is signed into receives the new limits live and ramps to them, up or down, so the kart never brakes or gains power suddenly. Every request is authenticated (Keycloak SSO later; demo users for now), authorized from the roles in our own database, logged (who, which driver, old/new values, when), published to the kart, and only reported as applied after the kart's acknowledgment.
+### Portal (planned)
+One web app behind the lab SSO for accounts, keys, limits, the live view, stats, the accident log and administration ([ADR-0005](docs/adr/0005-portal.md)). It is the only path for changing remotely what a kart is allowed to do. Admins change **driver profiles** (for example the maximum speed), not individual kart parameters: the kart a driver is signed into receives the new limits live and ramps to them, up or down, so the kart never brakes or gains power suddenly. Every request is authenticated (lab SSO), authorized from the roles in our own database, logged (who, which driver, old/new values, when), published to the kart, and only reported as applied after the kart's acknowledgment.
 
 - **Sign-in on the kart** uses a personal RFID key and needs the server: without a confirmed profile, or with nobody signed in, the kart runs as `GUEST` with the most restrictive limits. An unknown key shows a QR code on the headunit; its owner links it to their lab account in the online portal.
 - **Not enforced yet:** `zc_throttle` still runs hard-coded limits. Until it is integrated, limits are delivered, shown and logged only. What the Pi can enforce today, such as unlocking engineering mode for users with the `ENGINEER` role, works from the start.
-- Profiles and roles are managed in the online portal, which is planned separately. Details: [ADR-0003](docs/adr/0003-driver-profiles-and-remote-limits.md).
+- **Guests:** visitors drive as `GUEST`. Their limit can be changed temporarily in the portal or on the headunit, where it also works offline with the PIN.
+- Details: [ADR-0003](docs/adr/0003-driver-profiles-and-remote-limits.md).
 
 ### `enroll`
 Device enrollment ([ADR-0004](docs/adr/0004-device-access-to-the-broker.md)). Holds the device CA, takes certificate signing requests from karts and timing devices behind the border Nginx (`/enroll/v1/requests`, lab network and VPN only for now), and answers each with a code the device shows. An admin approves by that code (`sudo kart-enroll approve <CODE>` on the VM); the service then creates the device's broker user and role in Mosquitto's dynamic security plugin (pinned to the device's client ID, only its own `kart/<id>/` topics) and signs a one-year client certificate for the approved ID. On every start it also keeps the internal broker users (`ingest`, `pit-wall`) and the roles in sync with this version. `kart-enroll disable <ID>` blocks a device at once.
@@ -370,7 +374,7 @@ Historical dashboards, track maps (Geomap) and speed-vs-distance overlays (XY ch
 | `kart/{id}/driver/result` | cloud → kart | 1 | why a sign-in failed, with the link code for an unknown key |
 | `kart/{id}/profile` | cloud → kart | 1, retained | signed-in driver's effective profile (limits, roles, name and picture) |
 
-Only `command-api` may publish to `cmd`, `driver/result` and `profile`. Karts and timing devices connect over `wss://` through the lab's border Nginx, which only lets clients with a certificate from our device CA through. Each device then logs in to the broker as its own user, and the ACLs check that user, so a kart can only use its own topics ([ADR-0004](docs/adr/0004-device-access-to-the-broker.md)). The timing device may only publish to `laps`. Browser clients (pit wall) connect through the WebSocket listener and may only subscribe to `live`, `status` and `laps`.
+Only the portal's worker may publish to `cmd`, `driver/result` and `profile`. Karts and timing devices connect over `wss://` through the lab's border Nginx, which only lets clients with a certificate from our device CA through. Each device then logs in to the broker as its own user, and the ACLs check that user, so a kart can only use its own topics ([ADR-0004](docs/adr/0004-device-access-to-the-broker.md)). The timing device may only publish to `laps`. Browser clients (pit wall) connect through the WebSocket listener and may only subscribe to `live`, `status` and `laps`.
 
 ---
 
@@ -392,7 +396,7 @@ Pre-release tags (`analytics-v1.2.0-rc.1`) are published but only deployed when 
 - **CI uses path filters.** A change in `schema/` rebuilds and tests everything; other changes only rebuild what they touch.
 - **Dashboards, Grafana config and DB schema are code.** No changes made only in a UI.
 - **No secrets in Git.** Server secrets live in an untracked `.env` on the host (only `.env.example` is committed). Device private keys, broker passwords and the device CA key never enter the repo.
-- **Safety-relevant code needs a second reviewer.** See `CODEOWNERS` for `command-api/`, `commands.proto` and the command handling in `kart-agent`.
+- **Safety-relevant code needs a second reviewer.** [`CODEOWNERS`](../.github/CODEOWNERS) requests one for `commands.proto`, `kart-agent` and `enroll`; the portal's worker joins them once it exists.
 
 ---
 
@@ -400,6 +404,6 @@ Pre-release tags (`analytics-v1.2.0-rc.1`) are published but only deployed when 
 
 1. **Live MVP:** kart-agent with local logging (done: Sero, MCAP, live MQTT, packaged with the headunit), time sync, device enrollment and the `wss://` uplink (ADR-0004), MQTT, ingest, TimescaleDB, pit wall live view, basic Grafana dashboards.
 2. **Complete data:** backfill with sequence numbers, lap timing, session and lap-overlay dashboards.
-3. **Driver profiles:** own user DB with demo users, roles, RFID sign-in on the kart, live profile delivery, acknowledgments, audit log ([ADR-0003](docs/adr/0003-driver-profiles-and-remote-limits.md)). Limits are applied once `zc_throttle` is integrated.
-4. **Team access:** one online portal behind Keycloak SSO that includes the pit wall and manages driver profiles; SSO for pit-api. Grafana stays separate (SSO: done).
+3. **Portal:** one web app behind the lab SSO with accounts and roles, and the pit wall moved into it ([ADR-0005](docs/adr/0005-portal.md)). Grafana stays separate (SSO: done).
+4. **Drivers:** RFID sign-in on the kart and linking keys, live profile delivery, temporary guest limit, audit log ([ADR-0003](docs/adr/0003-driver-profiles-and-remote-limits.md)); then stats and leaderboards, the accident log, and approving devices in the portal. Limits are applied once `zc_throttle` is integrated.
 5. **More data:** video (MediaMTX), LoRa fallback link, Parquet archive and analysis tooling.
