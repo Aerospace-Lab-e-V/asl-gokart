@@ -1,4 +1,4 @@
-# Build context: analytics/
+# Build context: analytics/ (needs schema/ for code generation)
 #   docker build -f web/portal/Dockerfile .
 # Ignore rules: Dockerfile.dockerignore next to this file (the shared .dockerignore
 # excludes web/ for the Rust images).
@@ -7,6 +7,7 @@ FROM oven/bun:1.4.5-alpine AS build
 WORKDIR /src/web/portal
 COPY web/portal/package.json web/portal/bun.lock ./
 RUN bun install --frozen-lockfile
+COPY schema /src/schema
 COPY web/portal ./
 # Configuration is read and checked when the container starts.
 RUN SKIP_ENV_VALIDATION=1 NEXT_TELEMETRY_DISABLED=1 bun run build

@@ -287,6 +287,12 @@ impl Dynsec {
         Ok(())
     }
 
+    /// Deletes the client and disconnects it.
+    pub async fn delete_client(&self, username: &str) -> Result<()> {
+        self.run(json!({ "command": "deleteClient", "username": username }))
+            .await
+    }
+
     pub async fn set_enabled(&self, username: &str, enabled: bool) -> Result<()> {
         let command = if enabled {
             "enableClient"

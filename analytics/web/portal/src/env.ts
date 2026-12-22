@@ -12,11 +12,23 @@ export const env = createEnv({
         OIDC_ISSUER: z.url(),
         PORTAL_OIDC_CLIENT_ID: z.string().min(1),
         PORTAL_OIDC_CLIENT_SECRET: z.string().min(1),
+        /**
+         * The enroll service, which hands out the live view's broker logins. Leave it out only in
+         * local development, where the broker accepts everyone.
+         */
+        ENROLL_URL: z.url().optional(),
+        /** Shared with enroll (its ENROLL_PORTAL_SECRET). */
+        ENROLL_SECRET: z.string().min(32).optional(),
         /** Link to Grafana; hidden when empty. */
         GRAFANA_ROOT_URL: z.url().optional(),
         NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     },
     client: {},
+    createFinalSchema: (shape) =>
+        z.object(shape).refine((e) => !e.ENROLL_URL || e.ENROLL_SECRET, {
+            path: ["ENROLL_SECRET"],
+            message: "Needed together with ENROLL_URL",
+        }),
     experimental__runtimeEnv: {},
     // The image is built without any configuration; it is checked when the server starts.
     skipValidation: !!process.env.SKIP_ENV_VALIDATION,

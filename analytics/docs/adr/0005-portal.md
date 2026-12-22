@@ -82,7 +82,8 @@ public `/config.json` goes away:
   already manages the broker's users (ADR-0004).
 - The login can only read `live`, `status` and `laps`, and is pinned to its own client ID, so it cannot take over
   another client's connection.
-- It is short-lived. The page renews it while it is open. `enroll` removes expired logins, also after its own restart.
+- It is short-lived (5 min). The page renews it while it is open. `enroll` removes expired logins. It keeps them in
+  memory only, so after its own restart it removes all of them, and open pages ask for a new one.
 - Signing out or being deactivated removes the user's logins, which disconnects them.
 - For this, `enroll` gets an internal API for the portal, protected by a shared secret on the compose network. Its
   admin API has no authentication today and only listens on loopback. Approving devices in the portal later uses the
@@ -123,8 +124,8 @@ public `/config.json` goes away:
 
 ## Consequences
 - Two server languages. Messages to the karts are generated from `schema/proto` on both sides, so they cannot drift.
-- `enroll` becomes necessary for the live view, not only for enrolling devices. If it is down, open pages keep working
-  until their login expires, and new ones get no live data.
+- `enroll` becomes necessary for the live view, not only for enrolling devices. If it is down, open pages keep working,
+  but new ones get no live data, and logins neither expire nor can be revoked until it is back.
 - If Keycloak is down, nobody can sign in newly; existing sessions keep working. Karts are not affected.
 - If the portal is down, karts drive as `GUEST` or keep the signed-in driver (ADR-0003). The PIN still works.
 - Follow-ups: the name; phone layouts for the most important controls; the full track editor (#249).

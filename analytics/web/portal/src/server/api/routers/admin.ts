@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { adminProcedure, createTRPCRouter } from "~/server/api/trpc";
+import { revokeBrokerLogins } from "~/server/live/broker-logins";
 import {
     listAuditLog,
     listUsers,
@@ -23,9 +24,10 @@ export const adminRouter = createTRPCRouter({
 
     setActive: adminProcedure
         .input(z.object({ userId: z.string(), active: z.boolean() }))
-        .mutation(({ ctx, input }) =>
-            refusable(setActive(ctx.db, ctx.viewer.id, input.userId, input.active))
-        ),
+        .mutation(async ({ ctx, input }) => {
+            await refusable(setActive(ctx.db, ctx.viewer.id, input.userId, input.active));
+            if (!input.active) await revokeBrokerLogins(input.userId);
+        }),
 
     auditLog: adminProcedure
         .input(z.object({ cursor: z.number().int().optional() }))

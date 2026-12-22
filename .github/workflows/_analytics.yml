@@ -86,6 +86,10 @@ jobs:
             - name: Install dependencies
               run: bun install --frozen-lockfile
 
+            # Protobuf types and signal catalog (also runs before build)
+            - name: Generate code
+              run: bun run gen
+
             - name: Lint
               run: bun run lint
 
