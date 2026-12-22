@@ -330,7 +330,7 @@ Then sign in with the lab SSO in the browser. A dashboard that stops updating wh
 
 ## 8. Portal sign-in with the lab SSO (ADR-0005)
 
-The portal is not deployed yet. This is what it needs from the lab admins, so it can be requested early.
+The portal is off until its Keycloak client exists (section 8.3). So far it has sign-in, users, roles and the audit log. Sections 8.1 and 8.2 are what it needs from the lab admins, so they can be requested early.
 
 ### 8.1 Keycloak client (lab admins)
 
@@ -346,6 +346,8 @@ A second client next to Grafana's (section 7.1), in the same realm:
 | Valid post logout redirect URIs | `https://<DEVICE_HOST>/` |
 | PKCE method (Advanced) | `S256` |
 
+For the first tests on the lab network, before the border Nginx passes `/` to the portal, also add `http://<VM_IP>:8083/api/auth/callback/keycloak` and `http://<VM_IP>:8083/`. Remove them afterwards.
+
 The default client scopes (`profile`, `email`) are enough. The portal takes the real name from the account and links users by the account's Keycloak ID; roles are assigned in the portal.
 
 ### 8.2 Border Nginx (lab admins)
@@ -356,6 +358,30 @@ Two steps, at different times:
 2. **Only after the portal has replaced the pit wall:** remove the `allow`/`deny` lines from `location /` and `location = /pit-wall/mqtt`. Until then they are the only protection of the pit wall and its shared broker login.
 
 No new port or firewall rule is needed: the portal takes over port 8080.
+
+### 8.3 Switch the portal on
+
+1. **Database role.** The init scripts only run on an empty volume, so create the role by hand on the existing one, with the password that goes into `.env`:
+
+   ```bash
+   cd /opt/kart-analytics/current/deploy/compose
+   docker compose -p kart-analytics exec -T timescaledb sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d telemetry' <<'SQL'
+   CREATE ROLE portal LOGIN PASSWORD '<PORTAL_DB_PASSWORD>';
+   GRANT CONNECT, CREATE ON DATABASE telemetry TO portal;
+   GRANT USAGE ON SCHEMA public TO portal;
+   ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO portal;
+   GRANT SELECT ON ALL TABLES IN SCHEMA public TO portal;
+   SQL
+   ```
+
+2. **Settings.** Fill in the portal's part of `/etc/kart-analytics/.env` (see `.env.example`), with `PORTAL_URL=http://<VM_IP>:8083` for the first tests, and `COMPOSE_PROFILES=portal`. Admit `<TEAM_NET>` to port 8083 in the Proxmox firewall for as long as you test. Then deploy: `systemctl start kart-analytics-update.service`.
+3. **First admin.** They sign in once, then:
+
+   ```bash
+   docker compose -p kart-analytics exec portal node make-admin.mjs <E-MAIL>
+   ```
+
+   Every further role is assigned in the portal under *Users*.
 
 ---
 

@@ -1,0 +1,50 @@
+{
+    "realm": "lab",
+    "enabled": true,
+    "sslRequired": "none",
+    "clients": [
+        {
+            "clientId": "kart-portal",
+            "enabled": true,
+            "protocol": "openid-connect",
+            "publicClient": false,
+            "secret": "dev-only-client-secret",
+            "standardFlowEnabled": true,
+            "implicitFlowEnabled": false,
+            "directAccessGrantsEnabled": false,
+            "serviceAccountsEnabled": false,
+            "rootUrl": "http://localhost:3100",
+            "redirectUris": ["http://localhost:3100/api/auth/callback/keycloak"],
+            "attributes": {
+                "pkce.code.challenge.method": "S256",
+                "post.logout.redirect.uris": "http://localhost:3100/"
+            }
+        }
+    ],
+    "users": [
+        {
+            "username": "ada",
+            "firstName": "Ada",
+            "lastName": "Admin",
+            "email": "ada@lab.example",
+            "enabled": true,
+            "credentials": [{ "type": "password", "value": "ada", "temporary": false }]
+        },
+        {
+            "username": "emil",
+            "firstName": "Emil",
+            "lastName": "Engineer",
+            "email": "emil@lab.example",
+            "enabled": true,
+            "credentials": [{ "type": "password", "value": "emil", "temporary": false }]
+        },
+        {
+            "username": "dora",
+            "firstName": "Dora",
+            "lastName": "Driver",
+            "email": "dora@lab.example",
+            "enabled": true,
+            "credentials": [{ "type": "password", "value": "dora", "temporary": false }]
+        }
+    ]
+}

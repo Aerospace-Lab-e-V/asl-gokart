@@ -1,0 +1,26 @@
+# Build context: analytics/
+#   docker build -f web/portal/Dockerfile .
+# Ignore rules: Dockerfile.dockerignore next to this file (the shared .dockerignore
+# excludes web/ for the Rust images).
+
+FROM oven/bun:1.4.5-alpine AS build
+WORKDIR /src/web/portal
+COPY web/portal/package.json web/portal/bun.lock ./
+RUN bun install --frozen-lockfile
+COPY web/portal ./
+# Configuration is read and checked when the container starts.
+RUN SKIP_ENV_VALIDATION=1 NEXT_TELEMETRY_DISABLED=1 bun run build
+# The commands as single files, so the image needs neither Bun nor node_modules for them.
+RUN bun build scripts/migrate.ts scripts/make-admin.ts --target node --outdir dist-scripts --entry-naming '[name].mjs'
+
+FROM node:24-alpine
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
+COPY --from=build /src/web/portal/.next/standalone ./
+COPY --from=build /src/web/portal/.next/static ./.next/static
+COPY --from=build /src/web/portal/dist-scripts ./
+COPY --from=build /src/web/portal/drizzle ./drizzle
+USER node
+EXPOSE 3000
+HEALTHCHECK --interval=10s --timeout=5s --start-period=20s CMD wget -qO- http://127.0.0.1:3000/api/health || exit 1
+CMD ["sh", "-c", "node migrate.mjs && exec node server.js"]

@@ -91,7 +91,7 @@ Dashed parts are planned. Also planned: backfill of log chunks from the kart, an
 | Broker | Mosquitto (or NanoMQ) |
 | Time-series DB | TimescaleDB |
 | Live view (pit wall) | React + Vite SPA (Bun, TanStack Router/Query, Tailwind + daisyUI, Chart.js), MQTT over WebSocket straight from the broker; `pit-api` (Rust, axum) serves the recent past to seed the charts |
-| Portal (planned) | TypeScript: Next.js, tRPC, Drizzle, better-auth, Tailwind + shadcn/ui; includes the pit wall and replaces `pit-api` ([ADR-0005](docs/adr/0005-portal.md)) |
+| Portal (in progress) | TypeScript: Next.js, tRPC, Drizzle, better-auth, Tailwind + shadcn/ui; includes the pit wall and replaces `pit-api` ([ADR-0005](docs/adr/0005-portal.md)) |
 | Dashboards | Grafana OSS on TimescaleDB (history, near-live overview) |
 | Session deep dive | Lichtblick / PlotJuggler (open MCAP files directly) |
 | Auth | The lab's Keycloak (UCS SSO) for the web services over OIDC, identity only; Grafana uses it already ([runbook, section 7](deploy/vm/README.md#7-grafana-sign-in-with-the-lab-sso)), the pit wall once it is part of the online portal. Users, driver profiles and roles live in our own DB ([ADR-0003](docs/adr/0003-driver-profiles-and-remote-limits.md)) |
@@ -124,7 +124,7 @@ analytics/
 │   ├── lap-timing/        # (planned) GPS geofence → lap_crossings
 │   └── kart-sim/          # fake kart: publishes over MQTT, or plays the ECUs over Sero
 ├── web/
-│   ├── portal/      # (planned) web portal and its worker (ADR-0005)
+│   ├── portal/      # web portal (Next.js): sign-in, users, roles, audit log so far (ADR-0005)
 │   └── pit-wall/    # real-time live view (Bun, React, Vite); becomes part of the portal
 ├── maps/            # offline map packs for the headunit: areas.yaml → PMTiles on the `maps` GitHub release
 ├── db/migrations/   # TimescaleDB schema, hypertables, continuous aggregates
@@ -250,6 +250,25 @@ bun run dev          # http://localhost:5173, proxies /api → :8081 and /mqtt �
 
 To work on `pit-api` itself, stop its container and run `DATABASE_URL=postgres://pit_api_ro:pit_api@localhost:5432/telemetry cargo run -p pit-api`.
 
+### Developing the portal
+
+The portal runs on the host, next to the database and a Keycloak container that stands in for the lab SSO. Its users are made up: `ada`, `emil` and `dora`, each with their name as password (`deploy/compose/keycloak/lab-realm.dev.json`).
+
+```bash
+docker compose -f deploy/compose/compose.yml -f deploy/compose/compose.dev.yml --profile portal up -d
+
+cd web/portal
+bun install
+cp .env.example .env
+bun run db:migrate
+bun run dev                               # http://localhost:3100
+bun run make-admin ada@lab.example        # after ada has signed in once
+```
+
+A database volume from before the portal has no `portal` role. Either `down -v` once or create the role by hand, with the statements in `deploy/compose/timescaledb-init/portal.sh`.
+
+Change tables in `src/server/db/schema.ts`, then `bun run db:generate` writes the migration to commit. `lint`, `format:check`, `typecheck` and `test` work as in the pit wall; `bun run test:e2e` signs in through the real Keycloak and needs the setup above.
+
 > Exact commands will be updated as each component lands.
 
 ---
@@ -298,7 +317,9 @@ The ECU firmware accepts 4 subscribers per event.
 ### `ingest`
 Subscribes to live and backfill topics and writes to TimescaleDB. Inserts are idempotent on `(session_id, seq)`, so live data and backfill can overlap safely and gaps fill in automatically. Lap crossings from `kart/+/laps` go to `lap_crossings`, idempotent on `crossing_id`.
 
-### Portal (planned)
+### Portal (in progress)
+**So far:** sign-in with the lab SSO, users and roles, deactivating users, audit log. The rest of this section is planned.
+
 One web app behind the lab SSO for accounts, keys, limits, the live view, stats, the accident log and administration ([ADR-0005](docs/adr/0005-portal.md)). It is the only path for changing remotely what a kart is allowed to do. Admins change **driver profiles** (for example the maximum speed), not individual kart parameters: the kart a driver is signed into receives the new limits live and ramps to them, up or down, so the kart never brakes or gains power suddenly. Every request is authenticated (lab SSO), authorized from the roles in our own database, logged (who, which driver, old/new values, when), published to the kart, and only reported as applied after the kart's acknowledgment.
 
 - **Sign-in on the kart** uses a personal RFID key and needs the server: without a confirmed profile, or with nobody signed in, the kart runs as `GUEST` with the most restrictive limits. An unknown key shows a QR code on the headunit; its owner links it to their lab account in the online portal.
