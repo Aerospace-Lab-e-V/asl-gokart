@@ -3,7 +3,7 @@ import path from "path";
 import { AgentStatusSchema } from "@/services/kart-agent/schema";
 import { getStatus, KartAgentError, putConfig, startEnrollment } from "@/main/kart-agent-client";
 import { formPatch } from "@/components/telemetry/telemetry-config-dialog";
-import { carNetwork, gps, identity, overall, recording, uplink } from "@/services/kart-agent/health";
+import { carNetwork, gps, identity, keyReader, overall, recording, uplink } from "@/services/kart-agent/health";
 
 // Written by analytics/crates/kart-agent/tests/status_fixture.rs from the agent's Status type.
 const FIXTURE = path.resolve(
@@ -44,7 +44,7 @@ test("putConfig sends a JSON merge patch and reports agent errors", async () => 
 });
 
 test("formPatch only sends changed, trimmed fields", () => {
-    const saved = { kart_id: "kart-01", broker_url: "", interface: "eth0", gps_enabled: true, gps_device: "" };
+    const saved = { kart_id: "kart-01", broker_url: "", interface: "eth0", gps_enabled: true, gps_device: "", nfc_enabled: true };
     expect(formPatch(saved, saved)).toEqual({});
     expect(formPatch(saved, { ...saved, broker_url: " mqtt://pit:1883 " })).toEqual({
         live: { broker_url: "mqtt://pit:1883" },
@@ -56,6 +56,7 @@ test("formPatch only sends changed, trimmed fields", () => {
     expect(formPatch(saved, { ...saved, gps_device: " /dev/ttyACM1 " })).toEqual({
         gps: { device: "/dev/ttyACM1" },
     });
+    expect(formPatch(saved, { ...saved, nfc_enabled: false })).toEqual({ nfc: { enabled: false } });
 });
 
 const fixture = () => AgentStatusSchema.parse(JSON.parse(fs.readFileSync(FIXTURE, "utf8")));
@@ -110,6 +111,23 @@ test("an agent without GPS support has no GPS line", () => {
     const status = fixture();
     delete status.gps;
     expect(gps(status)).toBeNull();
+});
+
+test("the key reader says what is wrong, and shows the last key only if main sent its identifier", () => {
+    const status = fixture();
+    expect(keyReader(status)).toEqual({ tone: "ok", state: "Ready", detail: "Last key 04A1B2C3D4E5F6" });
+    status.nfc!.last_key!.uid = null;
+    expect(keyReader(status)).toEqual({ tone: "ok", state: "Ready", detail: undefined });
+    status.nfc!.state = "error";
+    expect(keyReader(status)).toMatchObject({ tone: "warn", state: "Not answering" });
+    status.nfc!.state = "waiting_for_device";
+    expect(keyReader(status)).toMatchObject({ tone: "warn", state: "SPI is off" });
+    status.nfc!.state = "disabled";
+    expect(keyReader(status)).toEqual({ tone: "off", state: "Off" });
+    // The reader is not needed to record.
+    expect(overall(status, null)).toBe("ok");
+    delete status.nfc;
+    expect(keyReader(status)).toBeNull();
 });
 
 test("the fixture's kart is enrolled", () => {

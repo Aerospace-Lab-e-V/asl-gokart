@@ -76,6 +76,19 @@
     "errors": 0,
     "rx_queue_full": 0
   },
+  "nfc": {
+    "state": "running",
+    "error": null,
+    "device": "/dev/spidev0.0",
+    "firmware": "PN532 1.6",
+    "keys_read": 3,
+    "errors": 0,
+    "last_key": {
+      "uid": "04A1B2C3D4E5F6",
+      "usable": true,
+      "t_us": 1792400000700000
+    }
+  },
   "live": {
     "enabled": true,
     "configured": true,

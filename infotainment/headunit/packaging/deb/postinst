@@ -15,6 +15,11 @@ if [ "$1" = configure ] && [ -x "$D/kart-agent" ]; then
     if [ ! -e "/etc/systemd/system/$U" ]; then
         systemctl link "$D/$U" >/dev/null 2>&1 || echo "kart-agent: systemctl link failed" >&2
     fi
+    # The unit's SupplementaryGroups=spi: Raspberry Pi OS has the group, other systems may
+    # not, and systemd does not start a service whose group is missing.
+    if ! getent group spi >/dev/null; then
+        groupadd --system spi || echo "kart-agent: creating the group spi failed" >&2
+    fi
     install -d -m 0755 /etc/kart-agent
     cp "$D/agent.toml.example" /etc/kart-agent/agent.toml.example
 

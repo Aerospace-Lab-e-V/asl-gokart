@@ -4,8 +4,10 @@
 //! the headunit does not wait for `live.batch_ms`. A subscriber first gets the last value
 //! of every signal, then everything that follows. Each `samples` event is one timestamp
 //! (one Sero event or one GPS epoch) as JSON by catalog name:
-//! `{"t_us":…,"samples":{"gps.lat":48.6,…}}`. `tests/fixtures/stream.sse` is the
-//! contract the headunit's agent adapter is tested against. See ADR-0002.
+//! `{"t_us":…,"samples":{"gps.lat":48.6,…}}`. A `key` event is one tap at the key reader
+//! (see [`crate::nfc`]): `{"t_us":…,"usable":true}`, without the key's identifier. Taps are
+//! not in the snapshot, so a reconnect does not repeat one. `tests/fixtures/stream.sse` is
+//! the contract the headunit's agent adapter is tested against. See ADR-0002.
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -24,9 +26,19 @@ use tracing::debug;
 /// the snapshot again.
 const CAPACITY: usize = 256;
 
+/// A key held to the reader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct KeyTap {
+    pub t_us: i64,
+    /// See [`crate::status::KeyStatus::usable`].
+    pub usable: bool,
+}
+
 pub struct Tap {
     latest: Mutex<HashMap<u32, Sample>>,
     tx: broadcast::Sender<Arc<Vec<Sample>>>,
+    /// A channel of its own, so a subscriber that lags behind in samples misses no key.
+    keys: broadcast::Sender<KeyTap>,
 }
 
 impl Default for Tap {
@@ -34,6 +46,7 @@ impl Default for Tap {
         Self {
             latest: Mutex::default(),
             tx: broadcast::channel(CAPACITY).0,
+            keys: broadcast::channel(16).0,
         }
     }
 }
@@ -49,6 +62,14 @@ impl Tap {
         }
         drop(latest);
         let _ = self.tx.send(Arc::new(samples.to_vec()));
+    }
+
+    pub fn key(&self, key: KeyTap) {
+        let _ = self.keys.send(key);
+    }
+
+    pub fn subscribe_keys(&self) -> broadcast::Receiver<KeyTap> {
+        self.keys.subscribe()
     }
 
     /// The last value of every signal, oldest first.
@@ -107,26 +128,45 @@ pub fn events(
     tap: Arc<Tap>,
     stop: watch::Receiver<bool>,
 ) -> impl Stream<Item = Result<Event, Infallible>> + Send + 'static {
+    let keys = tap.subscribe_keys();
     let (snapshot, rx) = tap.subscribe();
-    let live = stream::unfold((tap, rx, stop), |(tap, mut rx, mut stop)| async move {
-        let frames = tokio::select! {
-            biased;
-            _ = stop.wait_for(|&stopped| stopped) => return None,
-            received = rx.recv() => match received {
-                Ok(samples) => frames(&samples),
-                Err(broadcast::error::RecvError::Lagged(n)) => {
-                    debug!(n, "stream subscriber fell behind, resending the snapshot");
-                    frames(&tap.snapshot())
-                }
-                Err(broadcast::error::RecvError::Closed) => return None,
-            },
-        };
-        Some((stream::iter(frames), (tap, rx, stop)))
-    })
+    let live = stream::unfold(
+        (tap, rx, keys, stop),
+        |(tap, mut rx, mut keys, mut stop)| async move {
+            let events = tokio::select! {
+                biased;
+                _ = stop.wait_for(|&stopped| stopped) => return None,
+                received = keys.recv() => match received {
+                    Ok(key) => vec![key_event(&key)],
+                    Err(broadcast::error::RecvError::Lagged(_)) => vec![],
+                    Err(broadcast::error::RecvError::Closed) => return None,
+                },
+                received = rx.recv() => match received {
+                    Ok(samples) => sample_events(&samples),
+                    Err(broadcast::error::RecvError::Lagged(n)) => {
+                        debug!(n, "stream subscriber fell behind, resending the snapshot");
+                        sample_events(&tap.snapshot())
+                    }
+                    Err(broadcast::error::RecvError::Closed) => return None,
+                },
+            };
+            Some((stream::iter(events), (tap, rx, keys, stop)))
+        },
+    )
     .flatten();
-    stream::iter(frames(&snapshot))
-        .chain(live)
-        .map(|data| Ok(Event::default().event("samples").data(data)))
+    stream::iter(sample_events(&snapshot)).chain(live).map(Ok)
+}
+
+fn sample_events(samples: &[Sample]) -> Vec<Event> {
+    frames(samples)
+        .into_iter()
+        .map(|data| Event::default().event("samples").data(data))
+        .collect()
+}
+
+fn key_event(key: &KeyTap) -> Event {
+    let data = serde_json::to_string(key).expect("a key tap serialises");
+    Event::default().event("key").data(data)
 }
 
 #[cfg(test)]

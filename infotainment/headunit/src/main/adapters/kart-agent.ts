@@ -2,14 +2,15 @@ import log from "electron-log/main";
 import { SIGNAL_NAMES, signalMeta, type SignalName } from "@/domain/signals";
 import { KART_AGENT_URL } from "@/main/kart-agent-client";
 import { markStale, publish } from "@/main/signal-hub";
-import { StreamSamplesSchema } from "@/services/kart-agent/schema";
+import { KeyTapSchema, StreamSamplesSchema, type KeyTap } from "@/services/kart-agent/schema";
 
 /*
  * kart-agent adapter: reads the agent's live stream (Server-Sent Events on /v1/stream, see
  * analytics/crates/kart-agent/src/stream.rs) and publishes the signals it owns into the signal hub. It owns
  * every signal no zone controller measures (no `ecu` in domain/signals.ts; today gps.*). The stream carries
  * the zone controllers' signals too, but those come from the Sero adapter, so no signal has two writers
- * (ADR-0002). Loopback only, so it does not wait for the car network.
+ * (ADR-0002). Taps at the key reader come on the same stream and go to the `onKeyTap` callback. Loopback only,
+ * so it does not wait for the car network.
  */
 
 const STREAM_URL = `${KART_AGENT_URL}/v1/stream`;
@@ -49,24 +50,39 @@ export function parseSse(buffer: string): { events: SseEvent[]; rest: string } {
     return { events, rest };
 }
 
-/** Publishes the owned samples of one event. Event types this headunit does not know yet are ignored. */
-export function handleEvent({ event, data }: SseEvent): void {
-    if (event !== "samples") return;
-    let parsed;
+function parseJson(data: string): unknown {
     try {
-        parsed = StreamSamplesSchema.safeParse(JSON.parse(data));
+        return JSON.parse(data);
     } catch {
-        parsed = null;
+        return undefined;
     }
-    if (!parsed?.success) {
-        log.warn("[agent-stream] Skipped a malformed samples event:", data.slice(0, 200));
+}
+
+/**
+ * Publishes the owned samples of one event, or reports a key tap. Event types this headunit does not know
+ * yet are ignored.
+ */
+export function handleEvent({ event, data }: SseEvent, onKeyTap?: (tap: KeyTap) => void): void {
+    if (event === "samples") {
+        const parsed = StreamSamplesSchema.safeParse(parseJson(data));
+        if (parsed.success) {
+            // The agent's receive time, so values from the snapshot that are already old go stale right away.
+            const ts = parsed.data.t_us / 1000;
+            for (const [name, value] of Object.entries(parsed.data.samples)) {
+                if (OWNED.has(name)) publish(name as SignalName, value, ts);
+            }
+            return;
+        }
+    } else if (event === "key") {
+        const parsed = KeyTapSchema.safeParse(parseJson(data));
+        if (parsed.success) {
+            onKeyTap?.(parsed.data);
+            return;
+        }
+    } else {
         return;
     }
-    // The agent's receive time, so values from the snapshot that are already old go stale right away.
-    const ts = parsed.data.t_us / 1000;
-    for (const [name, value] of Object.entries(parsed.data.samples)) {
-        if (OWNED.has(name)) publish(name as SignalName, value, ts);
-    }
+    log.warn(`[agent-stream] Skipped a malformed ${event} event:`, data.slice(0, 200));
 }
 
 function markOwnedStale(): void {
@@ -103,7 +119,7 @@ async function withChildSignal<T>(parent: AbortSignal, fn: (signal: AbortSignal)
 }
 
 /** Reads one connection until the agent ends it (e.g. a configuration restart); rejects on errors. */
-async function readStream(signal: AbortSignal): Promise<void> {
+async function readStream(signal: AbortSignal, onKeyTap?: (tap: KeyTap) => void): Promise<void> {
     const res = await fetch(STREAM_URL, { signal });
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
     setConnected(true);
@@ -114,7 +130,7 @@ async function readStream(signal: AbortSignal): Promise<void> {
         if (done) return;
         const { events, rest } = parseSse(buffer + value);
         buffer = rest;
-        events.forEach(handleEvent);
+        events.forEach((e) => handleEvent(e, onKeyTap));
     }
 }
 
@@ -126,7 +142,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
     });
 }
 
-export function startAgentStream(): void {
+export function startAgentStream(onKeyTap?: (tap: KeyTap) => void): void {
     if (controller) return;
     const c = new AbortController();
     controller = c;
@@ -135,7 +151,7 @@ export function startAgentStream(): void {
         while (!c.signal.aborted) {
             let reason: string | undefined;
             try {
-                await withChildSignal(c.signal, readStream);
+                await withChildSignal(c.signal, (signal) => readStream(signal, onKeyTap));
             } catch (err) {
                 reason = err instanceof Error ? err.message : String(err);
             }

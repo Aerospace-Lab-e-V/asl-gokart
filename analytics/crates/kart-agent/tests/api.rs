@@ -22,7 +22,7 @@ use kart_agent::{
     config::{self, Sources},
     identity::Enrollment,
     status::Shared,
-    stream::Tap,
+    stream::{KeyTap, Tap},
 };
 use serde_json::{Value, json};
 use telemetry_schema::{ids, v1::Sample};
@@ -190,16 +190,20 @@ fn stream_request() -> Request<Body> {
 async fn stream_fixture() {
     let (app, _, tap, stop) = setup_stream("stream-fixture");
     tap.push(&recorded());
-    // Stopped before the request: the snapshot, then the end of the body.
-    stop.send(true).unwrap();
     let res = app.oneshot(stream_request()).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
     assert_eq!(res.headers()[header::CONTENT_TYPE], "text/event-stream");
-    let body = tokio::time::timeout(Duration::from_secs(5), to_bytes(res.into_body(), 1 << 20))
-        .await
-        .expect("the stream ends when the API stops")
-        .unwrap();
-    let body = String::from_utf8(body.to_vec()).unwrap();
+    let mut stream = res.into_body().into_data_stream();
+    // The snapshot's two timestamps, then a key tapped while connected.
+    let mut body = next_event(&mut stream).await.unwrap();
+    body += &next_event(&mut stream).await.unwrap();
+    tap.key(KeyTap {
+        t_us: 1_792_400_001_500_000,
+        usable: true,
+    });
+    body += &next_event(&mut stream).await.unwrap();
+    stop.send(true).unwrap();
+    assert_eq!(next_event(&mut stream).await, None);
 
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/stream.sse");
     if std::env::var_os("UPDATE_FIXTURES").is_some() {
@@ -235,6 +239,31 @@ async fn stream_sends_the_snapshot_then_live_samples_until_stopped() {
     );
     stop.send(true).unwrap();
     assert_eq!(next_event(&mut body).await, None);
+}
+
+#[tokio::test]
+async fn a_key_tap_is_not_repeated_to_later_subscribers() {
+    let (app, _, tap, _stop) = setup_stream("stream-key");
+    let res = app.clone().oneshot(stream_request()).await.unwrap();
+    let mut connected = res.into_body().into_data_stream();
+    tap.key(KeyTap {
+        t_us: 5,
+        usable: false,
+    });
+    assert_eq!(
+        next_event(&mut connected).await.unwrap(),
+        "event: key\ndata: {\"t_us\":5,\"usable\":false}\n\n"
+    );
+
+    let res = app.oneshot(stream_request()).await.unwrap();
+    let mut later = res.into_body().into_data_stream();
+    tap.push(&[sample(ids::GPS_FIX, 6, 3.0)]);
+    assert!(
+        next_event(&mut later)
+            .await
+            .unwrap()
+            .starts_with("event: samples")
+    );
 }
 
 #[tokio::test]
