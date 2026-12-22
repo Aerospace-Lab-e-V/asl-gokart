@@ -1,0 +1,11 @@
+# Context is analytics/; only send what the portal image needs.
+**
+!web/portal/**
+web/portal/node_modules
+web/portal/.next
+web/portal/dist-scripts
+web/portal/.env
+web/portal/.env.local
+web/portal/e2e
+web/portal/test-results
+web/portal/playwright-report

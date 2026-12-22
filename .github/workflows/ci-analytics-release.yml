@@ -40,6 +40,8 @@ jobs:
                       dockerfile: crates/enroll/Dockerfile
                     - image: kart-pit-wall
                       dockerfile: web/pit-wall/Dockerfile
+                    - image: kart-portal
+                      dockerfile: web/portal/Dockerfile
         steps:
             - uses: actions/checkout@v7
               with:

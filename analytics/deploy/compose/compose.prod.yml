@@ -54,6 +54,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
       GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:?set in .env}
       PIT_API_DB_PASSWORD: ${PIT_API_DB_PASSWORD:?set in .env}
+      # Not required until the portal is switched on (profile below).
+      PORTAL_DB_PASSWORD: ${PORTAL_DB_PASSWORD:-}
 
   grafana:
     restart: unless-stopped
@@ -130,6 +132,27 @@ services:
       # Read-only broker login for browsers (user pit-wall, PIT_WALL_MQTT_PASSWORD);
       # see pit-wall.config.example.json.
       - ${PIT_WALL_CONFIG:-/etc/kart-analytics/pit-wall.config.json}:/srv/config.json:ro
+
+  # Portal (ADR-0005), next to the pit wall until it has replaced it. Off by default, because it
+  # needs its Keycloak client first: COMPOSE_PROFILES=portal in .env switches it on
+  # (deploy/vm/README.md, section 8.3). It checks its own settings and does not start without them.
+  portal:
+    profiles: [portal]
+    image: ${REGISTRY:-ghcr.io/aerospace-lab-e-v}/kart-portal:${KART_VERSION:?set by the updater}
+    restart: unless-stopped
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    ports:
+      - "8083:3000" # lab network only, for the first tests; later behind Caddy on 8080
+    environment:
+      DATABASE_URL: postgres://portal:${PORTAL_DB_PASSWORD:-}@timescaledb:5432/telemetry
+      PORTAL_URL: ${PORTAL_URL:-}
+      BETTER_AUTH_SECRET: ${PORTAL_AUTH_SECRET:-}
+      OIDC_ISSUER: ${OIDC_ISSUER:?set in .env}
+      PORTAL_OIDC_CLIENT_ID: ${PORTAL_OIDC_CLIENT_ID:-}
+      PORTAL_OIDC_CLIENT_SECRET: ${PORTAL_OIDC_CLIENT_SECRET:-}
+      GRAFANA_ROOT_URL: ${GRAFANA_ROOT_URL:?set in .env}
 
 volumes:
   mosquitto-data:

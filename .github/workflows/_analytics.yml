@@ -69,3 +69,40 @@ jobs:
 
             - name: Build
               run: bun run build
+
+    portal:
+        name: Portal
+        runs-on: ubuntu-latest
+        defaults:
+            run:
+                working-directory: analytics/web/portal
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: latest
+
+            - name: Install dependencies
+              run: bun install --frozen-lockfile
+
+            - name: Lint
+              run: bun run lint
+
+            - name: Format
+              run: bun run format:check
+
+            - name: Typecheck
+              run: bun run typecheck
+
+            - name: Unit tests
+              run: bun run test
+
+            # Fails when schema.ts was changed without `bun run db:generate`
+            - name: Migrations match the schema
+              run: bun run db:generate && test -z "$(git status --porcelain drizzle)"
+
+            - name: Build
+              run: bun run build
+              env:
+                  SKIP_ENV_VALIDATION: 1
