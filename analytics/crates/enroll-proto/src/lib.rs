@@ -22,6 +22,7 @@ pub const BROWSER_PREFIX: &str = "web-";
 /// Broker users that no device may be enrolled as.
 pub const RESERVED_USERS: &[&str] = &[
     "ingest",
+    // Until the portal replaced it; enroll deletes this user on every start.
     "pit-wall",
     "command-api",
     "enroll",

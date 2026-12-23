@@ -45,8 +45,11 @@ pub struct App {
 pub struct InternalUsers {
     pub ingest_password: Option<String>,
     pub ingest_client_id: String,
-    pub pit_wall_password: Option<String>,
 }
+
+/// Broker user and role of the pit wall app, which the portal replaced (ADR-0005). Its password
+/// was readable by everyone who could open the page, so it must not stay behind.
+const PIT_WALL: &str = "pit-wall";
 
 pub const TIMING_ROLE: &str = "timing";
 const KART_ROLE_PREFIX: &str = "kart:";
@@ -94,8 +97,6 @@ pub async fn bootstrap(d: &Dynsec, users: &InternalUsers, browsers: &Browsers) -
         &subscriber_acls(&["live", "status", "laps", "backfill", "alerts"]),
     )
     .await?;
-    d.ensure_role("pit-wall", &subscriber_acls(&["live", "status", "laps"]))
-        .await?;
     d.ensure_role(BROWSER_ROLE, &subscriber_acls(&["live", "status", "laps"]))
         .await?;
     if let Some(pw) = &users.ingest_password {
@@ -108,17 +109,11 @@ pub async fn bootstrap(d: &Dynsec, users: &InternalUsers, browsers: &Browsers) -
         )
         .await?;
     }
-    if let Some(pw) = &users.pit_wall_password {
-        // Browsers pick random client IDs, so this user cannot be pinned (see ADR-0004).
-        d.ensure_client(
-            "pit-wall",
-            pw,
-            None,
-            &["pit-wall"],
-            "internal: pit wall (read-only)",
-        )
-        .await?;
+    if d.get_client(PIT_WALL).await?.is_some() {
+        d.delete_client(PIT_WALL).await?;
+        info!("removed the pit wall's shared broker login");
     }
+    d.remove_role(PIT_WALL).await?;
     browsers.clear_unknown().await?;
     for c in d.list_clients().await? {
         for role in &c.roles {

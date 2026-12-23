@@ -14,18 +14,6 @@ updates:
           cargo-minor-patch:
               update-types: [minor, patch]
 
-    # Pit wall web app
-    - package-ecosystem: bun
-      directory: /analytics/web/pit-wall
-      schedule:
-          interval: weekly
-      labels: [analytics]
-      commit-message:
-          prefix: chore(analytics)
-      groups:
-          pit-wall-minor-patch:
-              update-types: [minor, patch]
-
     # Portal
     - package-ecosystem: bun
       directory: /analytics/web/portal
@@ -38,15 +26,13 @@ updates:
           portal-minor-patch:
               update-types: [minor, patch]
 
-    # Base images of the service and pit wall Dockerfiles
+    # Base images of the service and portal Dockerfiles
     - package-ecosystem: docker
       directories:
           - /analytics/crates/enroll
           - /analytics/crates/ingest
           - /analytics/crates/kart-agent
           - /analytics/crates/kart-sim
-          - /analytics/crates/pit-api
-          - /analytics/web/pit-wall
           - /analytics/web/portal
       schedule:
           interval: weekly

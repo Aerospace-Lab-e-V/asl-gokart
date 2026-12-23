@@ -5,7 +5,7 @@
 #   KART_VERSION=1.2.3 docker compose --env-file /etc/kart-analytics/.env \
 #       -f compose.yml -f compose.prod.yml up -d
 #
-# Host files (never in Git): /etc/kart-analytics/{.env,pit-wall.config.json,device-ca/}
+# Host files (never in Git): /etc/kart-analytics/{.env,device-ca/}
 #
 # Device access (ADR-0004): karts and timing devices reach mosquitto:9002 and enroll:8082
 # only through the border Nginx; the Proxmox firewall admits nothing else on those ports.
@@ -41,9 +41,8 @@ services:
       MQTT_DYNSEC_ADMIN_PASSWORD: ${MQTT_DYNSEC_ADMIN_PASSWORD:?set in .env}
       # The service keeps these internal broker users in sync with .env on every start.
       INGEST_MQTT_PASSWORD: ${INGEST_MQTT_PASSWORD:?set in .env}
-      PIT_WALL_MQTT_PASSWORD: ${PIT_WALL_MQTT_PASSWORD:?set in .env}
-      # For the portal's API on :8084 (compose network only); off while empty.
-      ENROLL_PORTAL_SECRET: ${PORTAL_ENROLL_SECRET:-}
+      # For the portal's API on :8084 (compose network only).
+      ENROLL_PORTAL_SECRET: ${PORTAL_ENROLL_SECRET:?set in .env}
       RUST_LOG: info
     volumes:
       - ${DEVICE_CA_DIR:-/etc/kart-analytics/device-ca}:/device-ca:ro
@@ -55,9 +54,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:?set in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
       GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:?set in .env}
-      PIT_API_DB_PASSWORD: ${PIT_API_DB_PASSWORD:?set in .env}
-      # Not required until the portal is switched on (profile below).
-      PORTAL_DB_PASSWORD: ${PORTAL_DB_PASSWORD:-}
+      PORTAL_DB_PASSWORD: ${PORTAL_DB_PASSWORD:?set in .env}
 
   grafana:
     restart: unless-stopped
@@ -112,61 +109,37 @@ services:
       MQTT_URL: mqtt://ingest:${INGEST_MQTT_PASSWORD:?set in .env}@mosquitto:1883
       RUST_LOG: info
 
-  pit-api:
-    image: ${REGISTRY:-ghcr.io/aerospace-lab-e-v}/kart-pit-api:${KART_VERSION:?set by the updater}
-    restart: unless-stopped
-    depends_on:
-      timescaledb:
-        condition: service_healthy
-    environment:
-      DATABASE_URL: postgres://pit_api_ro:${PIT_API_DB_PASSWORD}@timescaledb:5432/telemetry
-      RUST_LOG: info
-
-  pit-wall:
-    image: ${REGISTRY:-ghcr.io/aerospace-lab-e-v}/kart-pit-wall:${KART_VERSION:?set by the updater}
-    restart: unless-stopped
-    depends_on:
-      - pit-api
-      - mosquitto
-    ports:
-      - "8080:8080" # TODO: behind the border Nginx (wss://) + Keycloak; lab network/VPN only until then (ADR-0004)
-    volumes:
-      # Read-only broker login for browsers (user pit-wall, PIT_WALL_MQTT_PASSWORD);
-      # see pit-wall.config.example.json.
-      - ${PIT_WALL_CONFIG:-/etc/kart-analytics/pit-wall.config.json}:/srv/config.json:ro
-
-  # Portal (ADR-0005), next to the pit wall until it has replaced it. Off by default, because it
-  # needs its Keycloak client first: COMPOSE_PROFILES=portal in .env switches it on
-  # (deploy/vm/README.md, section 8.3). It checks its own settings and does not start without them.
+  # Web portal (ADR-0005): live view, users, roles. Needs its client in the lab Keycloak
+  # (deploy/vm/README.md, section 8).
   portal:
-    profiles: [portal]
     image: ${REGISTRY:-ghcr.io/aerospace-lab-e-v}/kart-portal:${KART_VERSION:?set by the updater}
     restart: unless-stopped
     depends_on:
       timescaledb:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://portal:${PORTAL_DB_PASSWORD:-}@timescaledb:5432/telemetry
-      PORTAL_URL: ${PORTAL_URL:-}
-      BETTER_AUTH_SECRET: ${PORTAL_AUTH_SECRET:-}
+      DATABASE_URL: postgres://portal:${PORTAL_DB_PASSWORD}@timescaledb:5432/telemetry
+      PORTAL_URL: ${PORTAL_URL:?set in .env}
+      BETTER_AUTH_SECRET: ${PORTAL_AUTH_SECRET:?set in .env}
       OIDC_ISSUER: ${OIDC_ISSUER:?set in .env}
-      PORTAL_OIDC_CLIENT_ID: ${PORTAL_OIDC_CLIENT_ID:-}
-      PORTAL_OIDC_CLIENT_SECRET: ${PORTAL_OIDC_CLIENT_SECRET:-}
+      PORTAL_OIDC_CLIENT_ID: ${PORTAL_OIDC_CLIENT_ID:?set in .env}
+      PORTAL_OIDC_CLIENT_SECRET: ${PORTAL_OIDC_CLIENT_SECRET:?set in .env}
       # Broker logins for the live view
       ENROLL_URL: http://enroll:8084
-      ENROLL_SECRET: ${PORTAL_ENROLL_SECRET:-}
+      ENROLL_SECRET: ${PORTAL_ENROLL_SECRET}
       GRAFANA_ROOT_URL: ${GRAFANA_ROOT_URL:?set in .env}
 
   # One origin for the portal and the live view's MQTT over WebSocket.
   portal-proxy:
-    profiles: [portal]
     image: caddy:2.11.9-alpine
     restart: unless-stopped
     depends_on:
       - portal
       - mosquitto
     ports:
-      - "8083:8080" # lab network only, for the first tests; takes over 8080 from the pit wall
+      # Users reach it at https://<DEVICE_HOST>/ through the border Nginx; the Proxmox firewall
+      # admits only the border Nginx (deploy/vm/README.md, section 1.2).
+      - "8080:8080"
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
 

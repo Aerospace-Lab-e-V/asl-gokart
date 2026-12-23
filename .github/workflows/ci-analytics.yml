@@ -1,5 +1,5 @@
 # CI — Analytics
-# Checks the Rust workspace and the web apps on PRs and main. Releases (analytics-v* tags)
+# Checks the Rust workspace and the portal on PRs and main. Releases (analytics-v* tags)
 # run the same checks in ci-analytics-release.yml before images are published.
 
 name: CI — Analytics

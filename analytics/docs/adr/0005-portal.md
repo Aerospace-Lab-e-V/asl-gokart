@@ -94,7 +94,8 @@ public `/config.json` goes away:
 - The lab admins create a second Keycloak client and, **once the portal has replaced the pit wall**, remove the
   network restriction from the two pit wall locations on the border Nginx. See
   [deploy/vm/README.md](../../deploy/vm/README.md), section 8.
-- The pit wall and `pit-api` keep running until the portal's live view matches them, then both are removed.
+- The pit wall and `pit-api` keep running until the portal's live view matches them, then both are removed. (Done with
+  the release after 0.3.0. The WebSocket path keeps the name `/pit-wall/mqtt`.)
 - For development, a Keycloak container with made-up users replaces the lab's.
 
 ## Alternatives considered

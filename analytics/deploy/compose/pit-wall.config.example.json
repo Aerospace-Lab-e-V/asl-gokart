@@ -1,4 +1,0 @@
-{
-    "mqttUsername": "pit-wall",
-    "mqttPassword": "PIT_WALL_MQTT_PASSWORD from /etc/kart-analytics/.env"
-}
