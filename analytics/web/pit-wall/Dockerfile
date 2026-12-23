@@ -3,7 +3,7 @@
 # Ignore rules: Dockerfile.dockerignore next to this file (the shared .dockerignore
 # excludes web/ for the Rust images).
 
-FROM oven/bun:1.4.5-alpine AS build
+FROM oven/bun:1.5.0-alpine AS build
 WORKDIR /src/web/pit-wall
 COPY web/pit-wall/package.json web/pit-wall/bun.lock ./
 RUN bun install --frozen-lockfile
