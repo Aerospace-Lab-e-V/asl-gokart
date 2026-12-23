@@ -11,8 +11,8 @@ use std::{
     time::Duration,
 };
 
-use kart_mqtt::{Link, LinkOptions};
-use prost::Message;
+use kart_mqtt::{Link, LinkOptions, Message};
+use prost::Message as _;
 use telemetry_schema::v1::{Batch, Sample};
 use tokio::{
     sync::{mpsc, watch},
@@ -23,6 +23,7 @@ use tracing::{info, warn};
 use crate::{
     agent::VERSION,
     config::Config,
+    driver,
     identity::Identity,
     log::{self, LogHandle},
     session::Session,
@@ -40,6 +41,8 @@ pub struct Pipeline {
     pub identity: Option<Identity>,
     /// Extra CA for the server certificate (`live.server_ca_file`).
     pub extra_ca: Option<String>,
+    /// Messages for [`crate::driver`], on its [`crate::driver::topics`].
+    pub driver_messages: mpsc::Sender<Message>,
 }
 
 impl Pipeline {
@@ -47,6 +50,7 @@ impl Pipeline {
         self,
         mut samples: mpsc::Receiver<Vec<Sample>>,
         mut live_enabled: watch::Receiver<bool>,
+        mut driver_events: mpsc::Receiver<Message>,
     ) {
         let session_id = self.session.lock().expect("session lock").id().to_owned();
         let (mut link, mut link_error) = self.start_link(*live_enabled.borrow(), &session_id);
@@ -64,6 +68,12 @@ impl Pipeline {
                     }
                     None => break,
                 },
+                // Not kept for later without a link, see `crate::driver`.
+                Some(m) = driver_events.recv() => {
+                    if let Some(link) = &link {
+                        link.publish(&m.topic, m.payload);
+                    }
+                }
                 _ = tick.tick() => {
                     Shared::beat(&self.shared.pipeline_heartbeat_ms);
                     self.flush(&mut buffer, &session_id, link.as_ref());
@@ -102,6 +112,8 @@ impl Pipeline {
             format!("kart-agent/{VERSION}"),
             session_id,
         );
+        opts.subscribe = driver::topics(&self.cfg.kart_id);
+        opts.incoming = Some(self.driver_messages.clone());
         if let Some(id) = &self.identity {
             opts.client_id = id.mqtt_client_id.clone();
             opts.credentials = Some((id.mqtt_username.clone(), id.mqtt_password.clone()));

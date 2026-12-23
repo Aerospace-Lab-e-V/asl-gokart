@@ -10,7 +10,7 @@ use std::{
     },
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Status {
@@ -20,6 +20,7 @@ pub struct Status {
     pub sero: SeroStatus,
     pub gps: GpsStatus,
     pub nfc: NfcStatus,
+    pub driver: DriverStatus,
     pub live: LiveStatus,
     pub log: LogStatus,
     pub enrollment: EnrollmentStatus,
@@ -136,6 +137,47 @@ pub struct KeyStatus {
     /// `false` for phones and cards that make up a new identifier on every read.
     pub usable: bool,
     /// When it was tapped (µs since the Unix epoch).
+    pub t_us: i64,
+}
+
+/// Who drives, see [`crate::driver`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct DriverStatus {
+    /// `guest`, `signing_in` (waiting for the server; `driver` is still the previous one) or
+    /// `signed_in`
+    pub state: String,
+    pub driver: Option<DriverInfo>,
+    /// Signed in since (µs since the Unix epoch).
+    pub since_us: Option<i64>,
+    /// An unknown key was tapped: show this code until it is linked or expires.
+    pub link: Option<LinkStatus>,
+    /// The last thing worth telling the driver.
+    pub notice: Option<DriverNotice>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DriverInfo {
+    pub user_id: String,
+    pub name: String,
+    /// `DRIVER`, `ENGINEER`, `ADMIN`
+    pub roles: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct LinkStatus {
+    pub code: String,
+    pub url: String,
+    /// Unix seconds.
+    pub expires_at_s: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct DriverNotice {
+    /// `signed_in`, `signed_out`, `signed_out_idle`, `signed_out_remotely`, `key_linked`,
+    /// `deactivated`, `refused`, `offline`, `moving` or `no_answer`
+    pub kind: String,
+    /// The person it is about, where there is one.
+    pub name: Option<String>,
     pub t_us: i64,
 }
 

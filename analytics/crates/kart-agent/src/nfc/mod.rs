@@ -1,5 +1,5 @@
-//! The key reader: a PN532 module on the Pi's SPI bus. Drivers will sign in with their
-//! personal key (ADR-0003); for now a tap is only shown on the headunit and logged.
+//! The key reader: a PN532 module on the Pi's SPI bus. Drivers sign in with their personal
+//! key (ADR-0003); this module only reads it, [`crate::driver`] decides what a tap does.
 //!
 //! A blocking thread sets the chip up (see [`chip`]) and polls it; [`presence`] turns
 //! polls into taps. When the chip stops answering, the provider opens it again every few
@@ -30,7 +30,7 @@ use tokio::sync::{mpsc, watch};
 use tracing::{info, warn};
 
 use crate::{
-    config,
+    config, driver,
     log::LogHandle,
     status::{KeyStatus, NfcStatus, Shared},
     stream::{KeyTap, Tap},
@@ -63,10 +63,17 @@ pub struct Provider {
     tap: Arc<Tap>,
     log: LogHandle,
     status: NfcStatus,
+    keys: mpsc::Sender<driver::Input>,
 }
 
 impl Provider {
-    pub fn new(cfg: config::Nfc, shared: Arc<Shared>, tap: Arc<Tap>, log: LogHandle) -> Self {
+    pub fn new(
+        cfg: config::Nfc,
+        shared: Arc<Shared>,
+        tap: Arc<Tap>,
+        log: LogHandle,
+        keys: mpsc::Sender<driver::Input>,
+    ) -> Self {
         let status = NfcStatus {
             state: "starting".into(),
             device: cfg.device.clone(),
@@ -78,6 +85,7 @@ impl Provider {
             tap,
             log,
             status,
+            keys,
         }
     }
 
@@ -182,6 +190,9 @@ impl Provider {
                 });
                 self.publish();
                 self.tap.key(KeyTap { t_us, usable });
+                if usable && self.keys.try_send(driver::Input::Key(uid)).is_err() {
+                    warn!("nobody takes the key");
+                }
             }
             ReaderEvent::Glitch => {
                 self.status.errors += 1;
@@ -277,7 +288,10 @@ mod tests {
     use std::{fs, sync::LazyLock};
 
     use super::*;
-    use crate::log::{LogWriter, SessionInfo};
+    use crate::{
+        log::{LogWriter, SessionInfo},
+        stream::Note,
+    };
     use fake::Fake;
 
     const NTAG: [u8; 7] = [0x04, 0x78, 0x9B, 0x0A, 0x92, 0x72, 0x80];
@@ -288,6 +302,7 @@ mod tests {
         task: tokio::task::JoinHandle<()>,
         writer: LogWriter,
         dir: std::path::PathBuf,
+        keys: mpsc::Receiver<driver::Input>,
     }
 
     fn start(
@@ -317,13 +332,15 @@ mod tests {
         )
         .unwrap();
         let (stop, stopped) = watch::channel(false);
-        let provider = Provider::new(cfg, shared.clone(), tap, log);
+        let (keys, received) = mpsc::channel(8);
+        let provider = Provider::new(cfg, shared.clone(), tap, log, keys);
         Rig {
             shared,
             stop,
             task: tokio::spawn(provider.run_with(open, stopped)),
             writer,
             dir,
+            keys: received,
         }
     }
 
@@ -373,13 +390,15 @@ mod tests {
     async fn a_tap_reaches_status_stream_and_log() {
         static CHIP: LazyLock<Fake> = LazyLock::new(Fake::default);
         let tap = Arc::new(Tap::default());
-        let mut keys = tap.subscribe_keys();
-        let rig = start("tap", cfg(), |_| Chip::init(CHIP.clone()), tap);
+        let mut notes = tap.subscribe_notes();
+        let mut rig = start("tap", cfg(), |_| Chip::init(CHIP.clone()), tap);
         let nfc = rig.until("running", |n| n.state == "running").await;
         assert_eq!(nfc.firmware.as_deref(), Some("PN532 1.6"));
 
         CHIP.state().key = Some(NTAG.to_vec());
-        let key = keys.recv().await.unwrap();
+        let Note::Key(key) = notes.recv().await.unwrap() else {
+            panic!("not a key");
+        };
         assert!(key.usable);
         // Held for some more polls: still one tap.
         tokio::time::sleep(POLL_INTERVAL * 4).await;
@@ -388,6 +407,9 @@ mod tests {
         let last = nfc.last_key.unwrap();
         assert_eq!(last.uid.as_deref(), Some("04789B0A927280"));
         assert_eq!(last.t_us, key.t_us);
+        assert!(
+            matches!(rig.keys.try_recv(), Ok(driver::Input::Key(k)) if k.to_string() == "04789B0A927280")
+        );
 
         let log = String::from_utf8(rig.finish().await).unwrap();
         assert!(log.contains("nfc.key") && log.contains("…7280"), "{log}");
@@ -399,10 +421,11 @@ mod tests {
     async fn a_phone_is_reported_as_not_usable_without_its_identifier() {
         static CHIP: LazyLock<Fake> = LazyLock::new(Fake::default);
         CHIP.state().key = Some(vec![0x08, 1, 2, 3]);
-        let rig = start("phone", cfg(), |_| Chip::init(CHIP.clone()), Arc::default());
+        let mut rig = start("phone", cfg(), |_| Chip::init(CHIP.clone()), Arc::default());
         let nfc = rig.until("key read", |n| n.keys_read == 1).await;
         let last = nfc.last_key.unwrap();
         assert_eq!((last.uid, last.usable), (None, false));
+        assert!(rig.keys.try_recv().is_err());
         rig.finish().await;
     }
 

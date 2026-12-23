@@ -46,6 +46,11 @@ struct Args {
     #[arg(long, env = "KART_AGENT_API_ALLOW_REMOTE")]
     api_allow_remote: bool,
 
+    /// Accept taps without a key reader: `POST /v1/driver/simulated-key {"uid": "04…"}`
+    /// (development only).
+    #[arg(long, env = "KART_AGENT_SIMULATED_KEYS")]
+    simulated_keys: bool,
+
     #[arg(long, hide = true, default_value = session::BOOT_ID_PATH)]
     boot_id_path: PathBuf,
 }
@@ -82,10 +87,12 @@ async fn main() -> Result<()> {
     let ctx = Context {
         sources,
         state_dir: args.state_dir.clone(),
+        runtime_dir: args.runtime_dir.clone(),
         shared,
         session: Arc::new(Mutex::new(session)),
         started: Instant::now(),
         allow_remote_api: args.api_allow_remote,
+        simulated_keys: args.simulated_keys,
         enrollment,
     };
 

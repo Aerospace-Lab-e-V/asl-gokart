@@ -44,6 +44,15 @@ impl Uid {
         matches!(bytes.len(), 4 | 7 | 10).then(|| Self(bytes.to_vec()))
     }
 
+    pub fn from_hex(hex: &str) -> Option<Self> {
+        let bytes: Option<Vec<u8>> = hex
+            .as_bytes()
+            .chunks(2)
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
+            .collect();
+        Self::new(&bytes.filter(|_| hex.len().is_multiple_of(2))?)
+    }
+
     /// Phones and some cards make up a new identifier for every read. ISO 14443-3 marks
     /// those with 4 bytes starting with 0x08.
     pub fn is_random(&self) -> bool {
