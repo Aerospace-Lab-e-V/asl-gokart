@@ -8,14 +8,14 @@ Accepted
 
 ## Context
 [ADR-0003](0003-driver-profiles-and-remote-limits.md) decided that driver profiles, stats and admin functions live in
-one online portal that includes the pit wall. [ADR-0004](0004-device-access-to-the-broker.md) needs a management
+one online portal that includes the live view. [ADR-0004](0004-device-access-to-the-broker.md) needs a management
 interface behind Keycloak to approve devices. Both left the portal's architecture open (#251).
 
 What it has to do:
 
 - **Accounts:** sign-in with the lab SSO, roles, linking and unlinking RFID keys, deactivating users, audit log
 - **Control:** speed limits in driver profiles, the temporary guest limit
-- **Live view:** everything the pit wall shows today
+- **Live view** of a kart for the pits
 - **Stats:** per driver and kart, leaderboards, a simple list of tracks
 - **Accident logbook** with a 2D map of the kart, for fun, not for maintenance
 - **Devices:** approving karts and timing devices
@@ -39,10 +39,8 @@ Constraints:
 |---|---|
 | Portal: web app, its API, the worker that talks to the karts | TypeScript |
 | kart-agent, ingest, enroll, kart-sim | Rust, as today |
-| pit-api, and `command-api` as planned in ADR-0003 | Become part of the portal |
 
-- **Next.js, tRPC, Drizzle, Tailwind and shadcn/ui**, in `analytics/web/portal`. The pit wall's daisyUI components are
-  converted when its pages move, so there is one design system.
+- **Next.js, tRPC, Drizzle, Tailwind and shadcn/ui**, in `analytics/web/portal`.
 - **better-auth** signs users in through the lab's Keycloak (OIDC, authorization code flow with PKCE) and keeps the
   sessions in our database. Every other sign-in method is off.
 - **There is no public API.** tRPC serves the portal's own pages only.
@@ -90,28 +88,23 @@ public `/config.json` goes away:
   same API.
 
 ### Deployment
-- Caddy stays in front on port 8080 as a small proxy: `/mqtt` goes to the broker, everything else to the portal.
-- The lab admins create a second Keycloak client and, **once the portal has replaced the pit wall**, remove the
-  network restriction from the two pit wall locations on the border Nginx. See
+- Caddy is in front on port 8080 as a small proxy: `/live-mqtt` goes to the broker, everything else to the portal.
+- The portal needs its own Keycloak client and is open to the internet through the border Nginx. See
   [deploy/vm/README.md](../../deploy/vm/README.md), section 8.
-- The pit wall and `pit-api` keep running until the portal's live view matches them, then both are removed. (Done with
-  the release after 0.3.0. The WebSocket path keeps the name `/pit-wall/mqtt`.)
 - For development, a Keycloak container with made-up users replaces the lab's.
 
 ## Alternatives considered
 
-### A Rust (axum) backend, like pit-api and enroll
+### A Rust (axum) backend, like enroll
 - Pros: one server language; the telemetry schema, MQTT and database code exist.
 - Cons: most of the team would not work on it; sign-in, forms and types shared with the page are more work.
 - Rejected. The parts that protect the kart stay in Rust anyway: kart-agent checks every limit it receives.
 
 ### TanStack Start instead of Next.js
-- Pros: the pit wall already uses TanStack Router and Vite, so its routes could move over almost unchanged.
-- Cons: the team doesn't know it, and it is younger than Next.js.
-- Rejected. The pit wall has few routes, and its data handling does not depend on the router.
+- Rejected. The team doesn't know it, and it is younger than Next.js.
 
-### Keep the pit wall as a separate app behind the same sign-in
-- Rejected in ADR-0003: two web apps to run and secure.
+### The live view as a separate app behind the same sign-in
+- Rejected: two web apps to run and secure.
 
 ### Relay live data through the portal (Server-Sent Events)
 - Pros: no broker logins for browsers; the portal checks every connection itself.

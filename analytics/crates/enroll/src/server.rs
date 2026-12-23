@@ -47,10 +47,6 @@ pub struct InternalUsers {
     pub ingest_client_id: String,
 }
 
-/// Broker user and role of the pit wall app, which the portal replaced (ADR-0005). Its password
-/// was readable by everyone who could open the page, so it must not stay behind.
-const PIT_WALL: &str = "pit-wall";
-
 pub const TIMING_ROLE: &str = "timing";
 const KART_ROLE_PREFIX: &str = "kart:";
 
@@ -109,11 +105,6 @@ pub async fn bootstrap(d: &Dynsec, users: &InternalUsers, browsers: &Browsers) -
         )
         .await?;
     }
-    if d.get_client(PIT_WALL).await?.is_some() {
-        d.delete_client(PIT_WALL).await?;
-        info!("removed the pit wall's shared broker login");
-    }
-    d.remove_role(PIT_WALL).await?;
     browsers.clear_unknown().await?;
     for c in d.list_clients().await? {
         for role in &c.roles {

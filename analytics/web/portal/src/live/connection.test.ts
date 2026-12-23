@@ -56,7 +56,7 @@ afterEach(async () => {
 it("connects with its own login and renews it", async () => {
     await connected();
     expect(live.getSnapshot().broker).toBe("connected");
-    expect(mqtt.connect.mock.calls[0]?.[0]).toBe("wss://portal.example/pit-wall/mqtt");
+    expect(mqtt.connect.mock.calls[0]?.[0]).toBe("wss://portal.example/live-mqtt");
     await vi.advanceTimersByTimeAsync(120_000);
     expect(source.renew.mock.calls).toEqual([["web-1"], ["web-1"]]);
 });

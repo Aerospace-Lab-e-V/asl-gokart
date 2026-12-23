@@ -49,7 +49,7 @@ flowchart TB
 
     nginx <-->|"/mqtt"| broker
     nginx -->|"/enroll/<br/>(lab network, VPN)"| enroll
-    nginx <-->|"/ and /pit-wall/mqtt"| caddy
+    nginx <-->|"/ and /live-mqtt"| caddy
     nginx -->|"/grafana/"| grafana
 
     enroll -->|"manages users, roles"| broker
@@ -231,8 +231,6 @@ bun run make-admin ada@lab.example        # after ada has signed in once
 
 The development broker accepts everyone, so the live view needs no broker login here: leave `ENROLL_URL` unset. `bun run gen` (also run by `dev` and `build`) generates `src/gen/` from `schema/proto` and `schema/signals.yaml`. Generated files are not committed.
 
-The database roles are only created on an empty volume. If yours is older than the portal, either `down -v` once or create the role by hand, with the statements in `deploy/compose/timescaledb-init/portal.sh`.
-
 Change tables in `src/server/db/schema.ts`, then `bun run db:generate` writes the migration to commit. `lint`, `format:check`, `typecheck` and `test` work as usual; `bun run test:e2e` signs in through the real Keycloak and needs the setup above, with the fake kart as the only one. It ends one user's live view by deactivating them only when `ENROLL_URL` is set.
 
 > Exact commands will be updated as each component lands.
@@ -314,7 +312,7 @@ The portal's real-time view for the pit area (`/live` in `web/portal`; the store
 - **Views** (fixed, defined in `src/live/presets.ts`): Overview, Battery, Drivetrain, Thermal, Track (the GPS trail coloured by speed on OpenStreetMap tiles, with the latest position and the light barrier), and Laps (running lap clock, last and best lap, the session's laps and the barrier's crossings with their verdicts). Each view shows value tiles and rolling charts over the last 1, 5 or 10 min (`?window=`).
 - **Status line:** broker connection, kart online/offline (retained status, last will), session, data age, lost batches.
 - **Sign-in:** every page and the data behind it need a signed-in user. Each open page gets its own short-lived broker login (see [`enroll`](#enroll)). Signing out or being deactivated disconnects it at once.
-- **Connection:** `src/live/connection.ts` gets and renews the login and reconnects with a new one when the broker ends it. The WebSocket path is `/pit-wall/mqtt` everywhere, because `/mqtt` on the border Nginx belongs to the devices. The name comes from the pit wall, the separate app that the portal replaced.
+- **Connection:** `src/live/connection.ts` gets and renews the login and reconnects with a new one when the broker ends it. The WebSocket path is `/live-mqtt` everywhere, because `/mqtt` on the border Nginx belongs to the devices.
 - **Data path:** MQTT messages go straight into a store outside React (`src/live/store.ts`). One `requestAnimationFrame` loop redraws the charts when new data arrived; tiles refresh at 10 Hz.
 - **History seed:** on open, the charts are filled through the portal's API with the session's recent past, then live data appends. Where both overlap, live data wins. The lap list is seeded with every crossing of the session the same way.
 - **Map tiles** come from OpenStreetMap, so the map background needs internet in the browser; the trail draws without it.

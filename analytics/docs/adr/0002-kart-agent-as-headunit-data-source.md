@@ -16,7 +16,7 @@ Since then:
 - **The agent owns devices on the Pi.** It reads the u-blox GPS (`gps.*`). The headunit cannot show a position, only
   the satellite count from the status.
 - **Features are coming that the headunit has to show or control, but that are not zone-controller signals:** a map
-  of the kart's position, lap times from the trackside timing device (`kart/{id}/laps`), voice calls to the pit wall,
+  of the kart's position, lap times from the trackside timing device (`kart/{id}/laps`), voice calls to the pits,
   driver profiles, and remote commands from the cloud.
 - **The headunit's main process is built around adapters.** Since #181, adapters publish decoded values by catalog
   name into the signal hub (`src/main/signal-hub.ts`), which sends batches to the renderer every 50 ms. Adding a
