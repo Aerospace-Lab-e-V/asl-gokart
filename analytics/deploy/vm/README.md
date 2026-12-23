@@ -5,7 +5,7 @@ The analytics stack runs with Docker Compose inside a Debian 13 VM on a Proxmox 
 **Why a VM and not an LXC container:** a container shares the Proxmox host's kernel. A Docker or kernel escape out of a container in the DMZ would therefore land on the hypervisor itself. A VM has its own kernel, so an attacker would also have to break out of KVM/QEMU. The lab admins require a VM for anything that runs Docker in the DMZ.
 
 ```
-git tag analytics-vX.Y.Z ─► CI (ci-analytics-release.yml): checks → kart-ingest, kart-pit-api, kart-pit-wall → kart-analytics-deploy
+git tag analytics-vX.Y.Z ─► CI (ci-analytics-release.yml): checks → kart-ingest, kart-enroll, kart-portal → kart-analytics-deploy
                                                                          ghcr.io/aerospace-lab-e-v/<image>:X.Y.Z
 VM: kart-analytics-update.timer (every 5 min)
    newest stable X.Y.Z of kart-analytics-deploy (or PIN_VERSION)
@@ -20,7 +20,6 @@ The deploy bundle (`deploy/bundle.Dockerfile`) carries the compose files, broker
 | Path on the VM | What |
 |---|---|
 | `/etc/kart-analytics/.env` | secrets for compose (from `deploy/compose/.env.example`) |
-| `/etc/kart-analytics/pit-wall.config.json` | read-only broker login for browsers (from `deploy/compose/pit-wall.config.example.json`) |
 | `/etc/kart-analytics/device-ca/` | the device CA (`ca.key`, `ca.pem`), owned by uid 10082 (the enroll container), see section 6 |
 | `/etc/kart-analytics/update.conf` | updater settings (from `update.conf.example`) |
 | `/opt/kart-analytics/releases/<version>` | extracted bundles; `/opt/kart-analytics/current` points at the running one |
@@ -116,14 +115,13 @@ policy_out: ACCEPT
 [RULES]
 IN SSH(ACCEPT) -source <ADMIN_NET>
 IN ACCEPT -source <BORDER_NGINX_IP> -p tcp -dport 3000 # Grafana at https://<DEVICE_HOST>/grafana/ (section 7.3)
-IN ACCEPT -source <TEAM_NET> -p tcp -dport 8080 # pit wall
+IN ACCEPT -source <BORDER_NGINX_IP> -p tcp -dport 8080 # portal at https://<DEVICE_HOST>/ (section 8)
 # Devices (ADR-0004): only the border Nginx, which checks the device certificates.
 IN ACCEPT -source <BORDER_NGINX_IP> -p tcp -dport 9002 # device MQTT (WebSocket)
 IN ACCEPT -source <BORDER_NGINX_IP> -p tcp -dport 8082 # enrollment requests
-IN ACCEPT -source <BORDER_NGINX_IP> -p tcp -dport 8080 # pit wall at https://<DEVICE_HOST>/
 ```
 
-The two device rules are what makes the certificate check work: anything else that reaches 9002 talks to the broker without passing Nginx. The border Nginx serves the pit wall only to the lab network and VPN (section 6.2); keep 8080 limited to those networks as well until Keycloak is in front. Grafana has the lab SSO and is open to the internet through the border Nginx (section 7.3). Until that server block exists, admit `<TEAM_NET>` to 3000 instead.
+The two device rules are what makes the certificate check work: anything else that reaches 9002 talks to the broker without passing Nginx. The portal and Grafana have the lab SSO and are open to the internet through the border Nginx (sections 7.3 and 8.2). Until those server blocks exist, admit `<TEAM_NET>` to 8080 and 3000 instead.
 
 The VM firewall only filters if the firewall is also enabled at datacenter level. Check with the admins whether `policy_out` should be restricted to the destinations listed above.
 
@@ -180,17 +178,14 @@ All of these are root-only (`chmod 600`) and never leave the VM.
 ```bash
 cd /etc/kart-analytics
 cp /root/bundle-$V/deploy/compose/.env.example .env              # fill in; generate with: openssl rand -hex 24
-cp /root/bundle-$V/deploy/compose/pit-wall.config.example.json pit-wall.config.json
-
-# pit-wall.config.json: mqttPassword = PIT_WALL_MQTT_PASSWORD from .env
-chmod 600 .env pit-wall.config.json update.conf
+chmod 600 .env update.conf
 ```
 
-Broker users live in Mosquitto's dynamic security plugin, not in a file (ADR-0004). On its first start the broker creates the plugin's file with the admin user `dynsec-admin` (`MQTT_DYNSEC_ADMIN_PASSWORD`); the enroll service then creates the `ingest` and `pit-wall` users from `.env` and keeps them in sync on every start. Changing `INGEST_MQTT_PASSWORD` or `PIT_WALL_MQTT_PASSWORD` therefore only needs a redeploy; changing the admin password needs `mosquitto_ctrl` in the broker container as well (`setClientPassword dynsec-admin`).
+Broker users live in Mosquitto's dynamic security plugin, not in a file (ADR-0004). On its first start the broker creates the plugin's file with the admin user `dynsec-admin` (`MQTT_DYNSEC_ADMIN_PASSWORD`); the enroll service then creates the `ingest` user from `.env` and keeps it in sync on every start. Changing `INGEST_MQTT_PASSWORD` therefore only needs a redeploy (`kart-analytics-update --force`); changing the admin password needs `mosquitto_ctrl` in the broker container as well (`setClientPassword dynsec-admin`).
 
 The database passwords take effect only when the database volume is created on the first start. Changing them later means `ALTER ROLE … PASSWORD` in the database as well.
 
-The device CA (section 6) has to exist before the first deploy of a release with the enroll service; without it the service does not start and the updater rolls back.
+The device CA (section 6) has to exist before the first deploy of a release with the enroll service; without it the service does not start and the updater rolls back. The same goes for the Keycloak clients of Grafana and the portal (sections 7.1 and 8.1).
 
 ## 5. First deploy
 
@@ -200,7 +195,7 @@ journalctl -u kart-analytics-update -f
 docker compose -p kart-analytics ls && docker ps
 ```
 
-Then open Grafana at `http://<HOSTNAME>:3000` (`https://<DEVICE_HOST>/grafana/` once section 7.3 is done) and the pit wall at `http://<HOSTNAME>:8080`.
+Then open Grafana at `http://<HOSTNAME>:3000` (`https://<DEVICE_HOST>/grafana/` once section 7.3 is done) and the portal at its `PORTAL_URL`.
 
 ## 6. Device access: CA, border Nginx, enrollment (ADR-0004)
 
@@ -222,7 +217,7 @@ docker run --rm -v /etc/kart-analytics/device-ca:/device-ca \
 The first release with the enroll service changes the broker's users and ports, so prepare the VM before it deploys:
 
 1. `systemctl stop kart-analytics-update.timer`
-2. In `/etc/kart-analytics/.env`: add `MQTT_DYNSEC_ADMIN_PASSWORD` and `PIT_WALL_MQTT_PASSWORD` (`openssl rand -hex 24`), remove `INGEST_MQTT_USER` (the user is now always `ingest`). Put `PIT_WALL_MQTT_PASSWORD` into `pit-wall.config.json` as `mqttPassword`.
+2. In `/etc/kart-analytics/.env`: add `MQTT_DYNSEC_ADMIN_PASSWORD` (`openssl rand -hex 24`), remove `INGEST_MQTT_USER` (the user is now always `ingest`). Releases up to 0.3.0 also need `PIT_WALL_MQTT_PASSWORD`.
 3. Create the device CA (6.1).
 4. Pin and deploy: `PIN_VERSION=<VERSION>` in `update.conf`, `systemctl start kart-analytics-update.service`, check `journalctl -u kart-analytics-update`. Then run that release's `install.sh` (installs `kart-enroll`), remove the pin and start the timer again.
 5. `mosquitto.passwd` is no longer used; delete it. Port 1883 is no longer published: devices still on an old agent stop sending until they are updated and enrolled.
@@ -231,20 +226,14 @@ The first release with the enroll service changes the broker's users and ports, 
 
 Send the admins [`border-nginx.example.conf`](border-nginx.example.conf) with the placeholders filled in, plus `kart-device-ca.pem`. `ssl_certificate` must be the full chain (certificate plus intermediate, e.g. acme.sh's `fullchain.cer`): karts and devices don't fetch a missing intermediate the way browsers do and fail with `UnknownIssuer`. Then add the border Nginx rules to the Proxmox firewall (section 1.2).
 
-The same host serves the pit wall at `https://<DEVICE_HOST>/` to the lab network and VPN. Its live view can't use `/mqtt` (that is the device listener), so set the path in `/etc/kart-analytics/pit-wall.config.json`:
-
-```json
-"mqttUrl": "wss://<DEVICE_HOST>/pit-wall/mqtt"
-```
-
-The pit wall reads the file on every page load, so no restart is needed. It also applies to `http://<VM_IP>:8080`, which keeps working from the lab network and VPN.
+The same host serves the portal at `https://<DEVICE_HOST>/`. Its live view connects at `/pit-wall/mqtt`, because `/mqtt` is the device listener.
 
 Check from a machine on the lab network:
 
 ```bash
 curl -s https://<DEVICE_HOST>/enroll/v1/health                     # ok
 curl -s -o /dev/null -w '%{http_code}\n' https://<DEVICE_HOST>/mqtt  # 403 without a device certificate
-curl -s -o /dev/null -w '%{http_code}\n' https://<DEVICE_HOST>/      # 200: the pit wall
+curl -s -o /dev/null -w '%{http_code}\n' https://<DEVICE_HOST>/      # 307: the portal, to its sign-in page
 ```
 
 ### 6.3 Enroll a device
@@ -295,7 +284,7 @@ The default client scopes (`profile`, `email`) are enough; group claims are not 
 
 ### 7.2 Configure Grafana
 
-In `/etc/kart-analytics/.env`, set `GRAFANA_ROOT_URL` (= `<GRAFANA_URL>`, no trailing slash), `OIDC_ISSUER` (the realm URL, i.e. the discovery URL without `/.well-known/openid-configuration`), `GRAFANA_OIDC_CLIENT_ID` and `GRAFANA_OIDC_CLIENT_SECRET`, then deploy (`systemctl start kart-analytics-update.service`). All four are required: without them a release with SSO fails to start and the updater rolls back to the previous release. When updating a VM set up earlier, add them before that release arrives.
+In `/etc/kart-analytics/.env`, set `GRAFANA_ROOT_URL` (= `<GRAFANA_URL>`, no trailing slash), `OIDC_ISSUER` (the realm URL, i.e. the discovery URL without `/.well-known/openid-configuration`), `GRAFANA_OIDC_CLIENT_ID` and `GRAFANA_OIDC_CLIENT_SECRET`, then apply it (`kart-analytics-update --force`). All four are required: without them a release with SSO fails to start and the updater rolls back to the previous release. When updating a VM set up earlier, add them before that release arrives.
 
 The Grafana container fetches tokens from Keycloak itself, so the VM needs outbound HTTPS to the SSO host. Check:
 
@@ -308,14 +297,14 @@ Then open `<GRAFANA_URL>`, choose *Sign in with Lab SSO*, and promote the first 
 
 ### 7.3 Behind the border Nginx (HTTPS)
 
-Grafana is served at `https://<DEVICE_HOST>/grafana/`, next to the pit wall, under the lab's wildcard certificate. It is open to the internet: everyone signs in with the lab SSO, which the lab exposes to the internet for its login pages. The break-glass admin's password login (`POST /grafana/login`) is admitted only from the lab network and VPN, and Grafana accepts no passwords on its HTTP API.
+Grafana is served at `https://<DEVICE_HOST>/grafana/`, next to the portal, under the lab's wildcard certificate. It is open to the internet: everyone signs in with the lab SSO, which the lab exposes to the internet for its login pages. The break-glass admin's password login (`POST /grafana/login`) is admitted only from the lab network and VPN, and Grafana accepts no passwords on its HTTP API.
 
 1. **Lab admins:**
    - The Grafana locations (`/grafana…`) from [`border-nginx.example.conf`](border-nginx.example.conf), in the existing `<DEVICE_HOST>` server block, plus its `Strict-Transport-Security` header.
    - Keycloak client: add the new address as in 7.1, with `<GRAFANA_URL>` = `https://<DEVICE_HOST>/grafana`: redirect URI `…/grafana/login/generic_oauth`, post logout `…/grafana/login`, root URL `…/grafana`. Remove the `http://<VM_IP>:3000` URIs once the switch is done.
    - For access from outside the lab: `<DEVICE_HOST>` in the public DNS zone, pointing at the lab's public address. Without it, Grafana works on the lab network and VPN only.
 2. **Proxmox firewall:** port 3000 only from `<BORDER_NGINX_IP>` (section 1.2).
-3. **VM**, in `/etc/kart-analytics/.env`: `GRAFANA_ROOT_URL=https://<DEVICE_HOST>/grafana` and `GRAFANA_COOKIE_SECURE=true`, then deploy. The break-glass admin signs in at the same address, from the lab network or VPN.
+3. **VM**, in `/etc/kart-analytics/.env`: `GRAFANA_ROOT_URL=https://<DEVICE_HOST>/grafana` and `GRAFANA_COOKIE_SECURE=true`, then `kart-analytics-update --force`. The break-glass admin signs in at the same address, from the lab network or VPN.
 
 Check from outside the lab network (e.g. a phone without Wi-Fi):
 
@@ -330,7 +319,7 @@ Then sign in with the lab SSO in the browser. A dashboard that stops updating wh
 
 ## 8. Portal sign-in with the lab SSO (ADR-0005)
 
-The portal is off until its Keycloak client exists (section 8.3). So far it has sign-in, users, roles, the audit log and the live view. Sections 8.1 and 8.2 are what it needs from the lab admins, so they can be requested early.
+The portal is served at `https://<DEVICE_HOST>/`: the live view, users, roles and the audit log so far. Everyone signs in with the lab SSO.
 
 ### 8.1 Keycloak client (lab admins)
 
@@ -346,22 +335,22 @@ A second client next to Grafana's (section 7.1), in the same realm:
 | Valid post logout redirect URIs | `https://<DEVICE_HOST>/` |
 | PKCE method (Advanced) | `S256` |
 
-For the first tests on the lab network, before the border Nginx passes `/` to the portal, also add `http://<VM_IP>:8083/api/auth/callback/keycloak` and `http://<VM_IP>:8083/`. Remove them afterwards.
-
 The default client scopes (`profile`, `email`) are enough. The portal takes the real name from the account and links users by the account's Keycloak ID; roles are assigned in the portal.
+
+To test before the border Nginx serves the portal, also add `http://<VM_IP>:8080/api/auth/callback/keycloak` and `http://<VM_IP>:8080/`, and set `PORTAL_URL=http://<VM_IP>:8080`. Remove them afterwards.
 
 ### 8.2 Border Nginx (lab admins)
 
-Two steps, at different times:
+`location /` and `location = /pit-wall/mqtt` from [`border-nginx.example.conf`](border-nginx.example.conf). `location /` passes on the host, the protocol and the client's address, which the sign-in needs, and allows uploads up to 10 MB.
 
-1. **Before the portal is deployed:** update `location /` from [`border-nginx.example.conf`](border-nginx.example.conf). It now passes the host and protocol on, which the sign-in needs, and allows uploads up to 10 MB.
-2. **Only after the portal has replaced the pit wall:** remove the `allow`/`deny` lines from `location /` and `location = /pit-wall/mqtt`. Until then they are the only protection of the pit wall and its shared broker login.
+> **Upgrading from 0.3.0 or older:** the `allow`/`deny` lines in these two locations are the only protection of the old pit wall and its shared broker login. Remove them only once the VM runs a later release.
 
-No new port or firewall rule is needed: the portal takes over port 8080.
+No new port or firewall rule is needed: the portal uses port 8080, like the pit wall before.
 
-### 8.3 Switch the portal on
+### 8.3 Configure the portal
 
-1. **Database role.** The init scripts only run on an empty volume, so create the role by hand on the existing one, with the password that goes into `.env`:
+1. **Settings.** Fill in the portal's part of `/etc/kart-analytics/.env` (see `.env.example`). All of it is required: without it a release with the portal does not start and the updater rolls back.
+2. **Database role.** The first start of an empty database creates it. On a database from before the portal, create it by hand, with the password from `.env`:
 
    ```bash
    cd /opt/kart-analytics/current/deploy/compose
@@ -374,15 +363,37 @@ No new port or firewall rule is needed: the portal takes over port 8080.
    SQL
    ```
 
-2. **Settings.** Fill in the portal's part of `/etc/kart-analytics/.env` (see `.env.example`), with `PORTAL_URL=http://<VM_IP>:8083` for the first tests, and `COMPOSE_PROFILES=portal`. `PORTAL_ENROLL_SECRET` is shared by the portal and the enroll service: without it the portal does not start. Admit `<TEAM_NET>` to port 8083 in the Proxmox firewall for as long as you test. Then deploy: `systemctl start kart-analytics-update.service`.
-3. **First admin.** They sign in once, then:
+3. **Deploy:** `kart-analytics-update --force`.
+4. **First admin.** They sign in once, then:
 
    ```bash
-   docker compose -p kart-analytics exec portal node make-admin.mjs <E-MAIL>
+   docker exec kart-analytics-portal-1 node make-admin.mjs <E-MAIL>
    ```
 
    Every further role is assigned in the portal under *Users*.
-4. **Compare the live view** (*Live* in the portal) with the pit wall on port 8080 while a kart is online. Once it does everything you need, the pit wall and `pit-api` can be removed in the next release, and the portal takes over port 8080.
+
+Signing in works only at the address in `PORTAL_URL`; anywhere else Keycloak rejects the redirect or the session cookie is missing.
+
+### 8.4 Upgrading from 0.3.0 (pit wall removed)
+
+The portal replaces the pit wall and `pit-api`, and takes over port 8080.
+
+1. **Before the release:** the portal's settings are in `.env` (8.3), with `PORTAL_URL=https://<DEVICE_HOST>`, and the border Nginx has the new `location /` (8.2), still with its `allow`/`deny` lines.
+2. **Deploy.** `enroll` deletes the pit wall's shared login from the broker.
+3. **Check:** sign in at `https://<DEVICE_HOST>/`, and open *Live* while a kart is online.
+4. **Clean up, once you are sure you won't roll back to 0.3.0** (it needs all of this):
+
+   ```bash
+   cd /etc/kart-analytics
+   sed -i '/^PIT_API_DB_PASSWORD=/d; /^PIT_WALL_/d; /^COMPOSE_PROFILES=/d' .env
+   rm pit-wall.config.json
+   docker exec -i kart-analytics-timescaledb-1 sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d telemetry' <<'SQL'
+   DROP OWNED BY pit_api_ro;   -- only its read rights, it owns nothing
+   DROP ROLE pit_api_ro;
+   SQL
+   ```
+
+   Then the lab admins can remove the `allow`/`deny` lines (8.2) and the test addresses from the Keycloak client, and port 8083 can be closed in the Proxmox firewall.
 
 ---
 
@@ -395,6 +406,7 @@ No new port or firewall rule is needed: the portal takes over port 8080.
 | Logs of the stack | `cd /opt/kart-analytics/current/deploy/compose && docker compose -p kart-analytics logs -f ingest` |
 | Deploy now | `systemctl start kart-analytics-update.service` |
 | Pin / roll back / try a pre-release | set `PIN_VERSION=X.Y.Z` in `update.conf`, then deploy now; remove it to follow the newest release again |
+| Apply a changed `.env` | `kart-analytics-update --force` (without `--force`, nothing happens while the version stays the same) |
 | Retry a failed version | `kart-analytics-update --force` (a failed version is otherwise skipped until a newer one appears) |
 | Pause deploys | `systemctl stop kart-analytics-update.timer` (`start` to resume) |
 | Approve a device | `sudo kart-enroll requests`, then `sudo kart-enroll approve <CODE>` (section 6.3) |
@@ -412,7 +424,7 @@ systemctl stop kart-analytics-update.timer
 cd /opt/kart-analytics/current/deploy/compose
 export KART_VERSION=$(cat /var/lib/kart-analytics/current-version)
 C="docker compose -p kart-analytics --env-file /etc/kart-analytics/.env -f compose.yml -f compose.prod.yml"
-$C stop ingest pit-api grafana
+$C stop ingest portal grafana
 $C exec -T timescaledb sh -c 'dropdb -U "$POSTGRES_USER" telemetry && createdb -U "$POSTGRES_USER" telemetry'
 $C exec -T timescaledb sh -c 'psql -U "$POSTGRES_USER" -d telemetry -c "CREATE EXTENSION timescaledb; SELECT timescaledb_pre_restore();"'
 $C exec -T timescaledb sh -c 'pg_restore -U "$POSTGRES_USER" -d telemetry --no-owner' < /var/backups/kart-analytics/<DUMP>.dump
@@ -421,8 +433,8 @@ $C up -d
 systemctl start kart-analytics-update.timer
 ```
 
-Roles live outside the database, so `grafana_ro` and `pit_api_ro` survive the restore. Whole-VM backups are Proxmox's job (`vzdump`; with the guest agent the filesystem is frozen for the snapshot). That snapshot is still only crash-consistent for a running PostgreSQL, which is why the dumps exist.
+Roles live outside the database, so `grafana_ro` and `portal` survive the restore. Whole-VM backups are Proxmox's job (`vzdump`; with the guest agent the filesystem is frozen for the snapshot). That snapshot is still only crash-consistent for a running PostgreSQL, which is why the dumps exist.
 
 ## Not done yet
 
-The portal (section 8): the pit wall behind the lab SSO and outside the lab network and VPN, approving enrollments there, public `/enroll/`, automatic certificate renewal. See the TODOs in `deploy/compose/compose.prod.yml` and `deploy/mosquitto/mosquitto.prod.conf`.
+Approving enrollments in the portal, public `/enroll/`, automatic certificate renewal.

@@ -17,8 +17,6 @@ services:
       - tsdb-data:/var/lib/postgresql/data
       # Creates the read-only role Grafana uses. Runs once, on an empty volume.
       - ./timescaledb-init/grafana-ro.sh:/docker-entrypoint-initdb.d/100_grafana_ro.sh:ro
-      # Same for pit-api (pit wall history).
-      - ./timescaledb-init/pit-api-ro.sh:/docker-entrypoint-initdb.d/110_pit_api_ro.sh:ro
       # Role that owns the portal's schema (ADR-0005).
       - ./timescaledb-init/portal.sh:/docker-entrypoint-initdb.d/120_portal.sh:ro
     healthcheck:

@@ -98,9 +98,6 @@ struct ServeArgs {
     ingest_password: Option<String>,
     #[arg(long, env = "INGEST_MQTT_CLIENT_ID", default_value = "ingest")]
     ingest_client_id: String,
-    /// Kept in the broker as the read-only user `pit-wall` (browsers).
-    #[arg(long, env = "PIT_WALL_MQTT_PASSWORD", hide_env_values = true)]
-    pit_wall_password: Option<String>,
     #[arg(long, env = "ENROLL_CERT_DAYS", default_value_t = 365)]
     cert_days: i64,
     /// How long a request waits for approval, and how long an answer stays collectable.
@@ -159,7 +156,6 @@ async fn serve(args: ServeArgs) -> Result<()> {
     let users = server::InternalUsers {
         ingest_password: args.ingest_password.filter(|p| !p.is_empty()),
         ingest_client_id: args.ingest_client_id,
-        pit_wall_password: args.pit_wall_password.filter(|p| !p.is_empty()),
     };
     let browsers = Arc::new(browser::Browsers::new(dynsec.clone()));
     {

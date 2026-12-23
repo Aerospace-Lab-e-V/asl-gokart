@@ -1,7 +1,7 @@
 {
   "uid": "kart-live",
   "title": "Kart Live",
-  "description": "Near-live overview of one kart, polled from TimescaleDB every second (about 1–2 s behind). The real-time view (≤ 250 ms) is the pit wall, which reads MQTT directly.",
+  "description": "Near-live overview of one kart, polled from TimescaleDB every second (about 1–2 s behind). The real-time view (≤ 250 ms) is the portal's live view, which reads MQTT directly.",
   "tags": [
     "kart"
   ],

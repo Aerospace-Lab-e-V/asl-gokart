@@ -1,3 +1,2 @@
 /target/
 deploy/compose/.env
-deploy/compose/pit-wall.config.json

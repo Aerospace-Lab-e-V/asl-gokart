@@ -34,12 +34,8 @@ jobs:
                 include:
                     - image: kart-ingest
                       dockerfile: crates/ingest/Dockerfile
-                    - image: kart-pit-api
-                      dockerfile: crates/pit-api/Dockerfile
                     - image: kart-enroll
                       dockerfile: crates/enroll/Dockerfile
-                    - image: kart-pit-wall
-                      dockerfile: web/pit-wall/Dockerfile
                     - image: kart-portal
                       dockerfile: web/portal/Dockerfile
         steps:

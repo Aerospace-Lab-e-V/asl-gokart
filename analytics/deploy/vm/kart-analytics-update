@@ -27,7 +27,8 @@ BACKUP_DIR=/var/backups/kart-analytics
 [[ -f $CONF ]] && . "$CONF"
 
 PROJECT=kart-analytics
-APP_IMAGES=(kart-ingest kart-pit-api kart-pit-wall kart-enroll kart-portal)
+# kart-pit-api and kart-pit-wall: only in releases up to 0.3.0, listed so they still get pruned.
+APP_IMAGES=(kart-ingest kart-enroll kart-portal kart-pit-api kart-pit-wall)
 BUNDLE=kart-analytics-deploy
 RELEASES=$BASE_DIR/releases
 VERSION_FILE=$STATE_DIR/current-version
@@ -112,7 +113,7 @@ deploy() {
 # version it has until `ALTER EXTENSION timescaledb UPDATE`. Left behind, its background jobs
 # (continuous aggregate refresh, compression) can fail.
 # There is no way back to the older image after the update, so this runs only once the release is
-# healthy and kept. Sessions that loaded the old library (ingest, pit-api) fail once and reconnect.
+# healthy and kept. Sessions that loaded the old library (ingest, portal) fail once and reconnect.
 update_timescaledb() {
     local version=$1 dir=$2 cid
     cid=$(compose "$version" "$dir" ps -q timescaledb)

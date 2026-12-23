@@ -29,7 +29,8 @@ export interface LoginSource {
 
 /**
  * Same path in every environment: Caddy, the border Nginx and the development server all lead it
- * to the broker. `/mqtt` on the border Nginx is taken by the devices.
+ * to the broker. `/mqtt` on the border Nginx is taken by the devices; this one is named after the
+ * portal's predecessor.
  */
 const MQTT_PATH = "/pit-wall/mqtt";
 
