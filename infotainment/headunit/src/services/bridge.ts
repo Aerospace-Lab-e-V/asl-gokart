@@ -2,18 +2,22 @@ import { toast } from "sonner";
 import { useSignals } from "@/stores/signals";
 import { useAgent } from "@/stores/agent";
 import { useApp } from "@/stores/app";
-import { useSession } from "@/stores/session";
+import { setDismissedLinkCode, useSession } from "@/stores/session";
+import { driverNews } from "@/services/driver-notices";
 import { getShowPrereleases, pickUpdate } from "@/lib/releases";
 import type { KeyTap } from "@/services/kart-agent/schema";
 import log from "@/lib/logger";
 
 /*
  * Pipes main's pushes into the stores. Started once from renderer.ts, outside React, so ingestion
- * does not depend on what is mounted. Each push is one store write, except key taps, which are toasts.
+ * does not depend on what is mounted. Each push is one store write, except key taps, which are toasts;
+ * so is news about the driver, which comes with the agent's status.
  */
 export function startBridge(): () => void {
     const { api } = window;
+    const showNews = driverNews();
     const offs = [
+        useAgent.subscribe(({ status }) => showNews(status)),
         api.signals.onBatch((batch) => useSignals.setState(batch)),
         api.agent.onState((state) => useAgent.setState(state)),
         api.agent.onKeyTap(showKeyTap),
@@ -34,8 +38,9 @@ export function startBridge(): () => void {
     return () => offs.forEach((off) => off());
 }
 
-/** Only confirms that the key was read; signing in with it comes with #245. One id, so taps do not stack up. */
+/** Confirms at once that the key was read; what comes of it replaces this toast (same id, driver-notices.ts). */
 export function showKeyTap({ usable }: KeyTap): void {
+    setDismissedLinkCode(null);
     if (usable) toast.success("Key read", { id: "key-tap", description: undefined });
     else toast.warning("This key can't be used", { id: "key-tap", description: "Phones and some cards have no fixed ID" });
 }

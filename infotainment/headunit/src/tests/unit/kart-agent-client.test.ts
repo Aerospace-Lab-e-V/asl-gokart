@@ -20,6 +20,7 @@ test("the agent's status fixture matches the schema", () => {
     expect(status.live.connected).toBe(true);
     expect(status.sero.services.map((s) => s.name)).toEqual(["lights", "motor"]);
     expect(status.gps).toMatchObject({ state: "running", fix: 3, satellites: 9 });
+    expect(status.driver).toMatchObject({ state: "signed_in", driver: { name: "Ada Example" }, link: { code: "7KMP-Q2XW" } });
 });
 
 test("an unreachable agent gives a clear error", async () => {

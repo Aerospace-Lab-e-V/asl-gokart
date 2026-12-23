@@ -7,4 +7,6 @@ export const agent = {
     /** Admin only: request a certificate for the uplink; an admin approves the shown code on the VM. */
     enroll: (requestedId?: string) => window.api.agent.enroll(requestedId),
     cancelEnroll: () => window.api.agent.cancelEnroll(),
+    /** Signs the driver out. Signing in takes a key at the reader. */
+    signOut: () => window.api.agent.signOut(),
 };

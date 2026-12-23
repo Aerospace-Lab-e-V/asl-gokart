@@ -25,6 +25,7 @@ import SystemPage from "./pages/settings/system";
 import AppUpdatePage from "./pages/settings/app-update";
 import OfflineMapsPage from "./pages/settings/offline-maps";
 import { setDriveStylePickerOpen, useSession } from "@/stores/session";
+import { LinkKeyDialog } from "@/components/driver/link-key-dialog";
 import { Toaster } from "@/components/ui/sonner"
 import { ErrorBoundary } from "@/components/shared/error-boundary";
 import { BuildWatermark } from "@/components/shared/build-watermark";
@@ -109,6 +110,7 @@ function MainAppContent() {
                 {<div className="w-20 shrink-0 border-l">
                     <NavBar items={navBarItems} />
                 </div>}
+                <LinkKeyDialog />
                 <Toaster />
             </div>
     );

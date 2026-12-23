@@ -38,6 +38,20 @@ export const EnrollmentSchema = z.object({
 
 export type Enrollment = z.infer<typeof EnrollmentSchema>;
 
+/** Who drives the kart (analytics/crates/kart-agent/src/driver.rs). */
+const DriverStatusSchema = z.object({
+    /** guest, signing_in (waiting for the server) or signed_in */
+    state: z.string(),
+    driver: z.object({ name: z.string() }).nullable(),
+    /** The last tapped key belongs to nobody yet: where its owner links it. */
+    link: z.object({ code: z.string(), url: z.string(), expires_at_s: z.number() }).nullable(),
+    /** The last thing the driver should be told; a new one has another time. */
+    notice: z.object({ kind: z.string(), name: z.string().nullable(), t_us: z.number() }).nullable(),
+});
+
+export type DriverStatus = z.infer<typeof DriverStatusSchema>;
+export type DriverNotice = NonNullable<DriverStatus["notice"]>;
+
 export const AgentStatusSchema = z.object({
     agent: z.object({
         version: z.string(),
@@ -89,6 +103,8 @@ export const AgentStatusSchema = z.object({
                 .nullable(),
         })
         .optional(),
+    /** Missing from agents before driver sign-in. */
+    driver: DriverStatusSchema.optional(),
     live: z.object({
         enabled: z.boolean(),
         configured: z.boolean(),

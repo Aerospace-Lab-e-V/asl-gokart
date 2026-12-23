@@ -9,8 +9,8 @@ import { KeyTapSchema, StreamSamplesSchema, type KeyTap } from "@/services/kart-
  * analytics/crates/kart-agent/src/stream.rs) and publishes the signals it owns into the signal hub. It owns
  * every signal no zone controller measures (no `ecu` in domain/signals.ts; today gps.*). The stream carries
  * the zone controllers' signals too, but those come from the Sero adapter, so no signal has two writers
- * (ADR-0002). Taps at the key reader come on the same stream and go to the `onKeyTap` callback. Loopback only,
- * so it does not wait for the car network.
+ * (ADR-0002). Taps at the key reader and changes of the driver come on the same stream and go to the listeners.
+ * Loopback only, so it does not wait for the car network.
  */
 
 const STREAM_URL = `${KART_AGENT_URL}/v1/stream`;
@@ -19,6 +19,12 @@ const RETRY_MS = 1000;
 const OWNED: ReadonlySet<string> = new Set(
     SIGNAL_NAMES.filter((name) => signalMeta(name).ecu === undefined)
 );
+
+export interface AgentListeners {
+    onKeyTap?: (tap: KeyTap) => void;
+    /** The status has news about the driver; the event itself carries none. */
+    onDriver?: () => void;
+}
 
 export interface SseEvent {
     event: string;
@@ -59,10 +65,10 @@ function parseJson(data: string): unknown {
 }
 
 /**
- * Publishes the owned samples of one event, or reports a key tap. Event types this headunit does not know
+ * Publishes the owned samples of one event, or tells the listeners. Event types this headunit does not know
  * yet are ignored.
  */
-export function handleEvent({ event, data }: SseEvent, onKeyTap?: (tap: KeyTap) => void): void {
+export function handleEvent({ event, data }: SseEvent, { onKeyTap, onDriver }: AgentListeners = {}): void {
     if (event === "samples") {
         const parsed = StreamSamplesSchema.safeParse(parseJson(data));
         if (parsed.success) {
@@ -79,6 +85,9 @@ export function handleEvent({ event, data }: SseEvent, onKeyTap?: (tap: KeyTap) 
             onKeyTap?.(parsed.data);
             return;
         }
+    } else if (event === "driver") {
+        onDriver?.();
+        return;
     } else {
         return;
     }
@@ -119,7 +128,7 @@ async function withChildSignal<T>(parent: AbortSignal, fn: (signal: AbortSignal)
 }
 
 /** Reads one connection until the agent ends it (e.g. a configuration restart); rejects on errors. */
-async function readStream(signal: AbortSignal, onKeyTap?: (tap: KeyTap) => void): Promise<void> {
+async function readStream(signal: AbortSignal, listeners: AgentListeners): Promise<void> {
     const res = await fetch(STREAM_URL, { signal });
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
     setConnected(true);
@@ -130,7 +139,7 @@ async function readStream(signal: AbortSignal, onKeyTap?: (tap: KeyTap) => void)
         if (done) return;
         const { events, rest } = parseSse(buffer + value);
         buffer = rest;
-        events.forEach((e) => handleEvent(e, onKeyTap));
+        events.forEach((e) => handleEvent(e, listeners));
     }
 }
 
@@ -142,7 +151,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
     });
 }
 
-export function startAgentStream(onKeyTap?: (tap: KeyTap) => void): void {
+export function startAgentStream(listeners: AgentListeners = {}): void {
     if (controller) return;
     const c = new AbortController();
     controller = c;
@@ -151,7 +160,7 @@ export function startAgentStream(onKeyTap?: (tap: KeyTap) => void): void {
         while (!c.signal.aborted) {
             let reason: string | undefined;
             try {
-                await withChildSignal(c.signal, (signal) => readStream(signal, onKeyTap));
+                await withChildSignal(c.signal, (signal) => readStream(signal, listeners));
             } catch (err) {
                 reason = err instanceof Error ? err.message : String(err);
             }

@@ -77,6 +77,11 @@ export async function startEnrollment(requestedId?: string): Promise<Enrollment>
     );
 }
 
+/** Signs the driver out; the agent refuses while the kart moves. */
+export async function signOutDriver(): Promise<void> {
+    await request("/v1/driver", { method: "DELETE" });
+}
+
 /** Cancels a pending enrollment request. */
 export async function cancelEnrollment(): Promise<Enrollment> {
     return EnrollmentSchema.parse(await request("/v1/enroll", { method: "DELETE" }));
