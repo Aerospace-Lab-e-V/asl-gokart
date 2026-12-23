@@ -23,7 +23,7 @@ export const HeaderBar = () => {
             {/* TODO(firmware): no ECU publishes the drive mode (A7); re-mount <DriveModeIndicator driveMode=... /> when one does. */}
             <div className="flex flex-row items-center gap-3 justify-self-start text-muted-foreground">
                 {lanConnected === null ? <EthernetPort className="w-6 h-6" /> : lanConnected ? <EthernetPort className="w-6 h-6 text-green-600 dark:text-green-500" /> : <Unplug className="w-6 h-6 text-red-500" />}
-                {/* Telemetry: red when nothing is recorded, otherwise the pit wall uplink. */}
+                {/* Telemetry: red when nothing is recorded, otherwise the live uplink. */}
                 <button type="button" aria-label="Telemetry" className="-m-2 p-2" onClick={() => navigate("/telemetry")}>
                     {telemetry === "ok" && <CloudCheck className="w-6 h-6 text-green-600 dark:text-green-500" />}
                     {telemetry === "warn" && <CloudAlert className="w-6 h-6 text-yellow-500" />}

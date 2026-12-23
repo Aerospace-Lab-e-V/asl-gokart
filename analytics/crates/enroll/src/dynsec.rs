@@ -228,17 +228,6 @@ impl Dynsec {
         Ok(())
     }
 
-    /// Deletes the role, if it exists.
-    pub async fn remove_role(&self, rolename: &str) -> Result<()> {
-        match self
-            .run(json!({ "command": "deleteRole", "rolename": rolename }))
-            .await
-        {
-            Err(e) if !is_not_found(&e) => Err(e),
-            _ => Ok(()),
-        }
-    }
-
     /// Creates the client, or sets its password, client ID and roles and enables it.
     /// `clientid: None` lets the user connect with any client ID.
     pub async fn ensure_client(

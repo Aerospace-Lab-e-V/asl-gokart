@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * State of kart-agent, the service that records ECU and GPS data on the Pi and sends it to
- * the pit wall. Read at arm's length by the pit crew; the debug counters stay in its log.
+ * the server. Read at arm's length by the pit crew; the debug counters stay in its log.
  */
 const TelemetryPage = () => {
     const adminMode = useSession((state) => state.adminMode);
@@ -64,7 +64,7 @@ const StatusList = ({ status, admin }: { status: AgentStatus; admin: boolean }) 
             <Separator />
             <StatusRow icon={HardDrive} title="Recording" line={recording(status)} />
             <Separator />
-            <StatusRow icon={RadioTower} title="Pit wall uplink" line={uplink(status)}>
+            <StatusRow icon={RadioTower} title="Live uplink" line={uplink(status)}>
                 {/* The label widens the switch's touch target without resizing it. */}
                 <label className="-my-3 -mr-3 p-3">
                     <UplinkSwitch />

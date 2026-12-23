@@ -25,7 +25,7 @@ const config: NextConfig = {
     // Local development only: in production, Caddy leads this path to the broker.
     rewrites: async () =>
         process.env.DEV_BROKER_URL
-            ? [{ source: "/pit-wall/mqtt", destination: process.env.DEV_BROKER_URL }]
+            ? [{ source: "/live-mqtt", destination: process.env.DEV_BROKER_URL }]
             : [],
     headers: async () => [
         {

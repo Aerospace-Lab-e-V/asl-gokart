@@ -6,10 +6,8 @@
 }
 
 :8080 {
-	# MQTT over WebSocket. Browsers use /pit-wall/mqtt (named after the portal's predecessor),
-	# because /mqtt on the border Nginx is for the devices; the border Nginx passes it on as /mqtt.
-	@mqtt path /mqtt /pit-wall/mqtt
-	handle @mqtt {
+	# MQTT over WebSocket. Not /mqtt: on the border Nginx that is for the devices.
+	handle /live-mqtt {
 		rewrite * /mqtt
 		reverse_proxy {$MQTT_WS_UPSTREAM:mosquitto:9001}
 	}

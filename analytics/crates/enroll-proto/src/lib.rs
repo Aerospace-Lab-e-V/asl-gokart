@@ -20,14 +20,7 @@ pub const TIMING_PREFIX: &str = "speedcamera-";
 pub const BROWSER_PREFIX: &str = "web-";
 
 /// Broker users that no device may be enrolled as.
-pub const RESERVED_USERS: &[&str] = &[
-    "ingest",
-    // Until the portal replaced it; enroll deletes this user on every start.
-    "pit-wall",
-    "command-api",
-    "enroll",
-    "dynsec-admin",
-];
+pub const RESERVED_USERS: &[&str] = &["ingest", "command-api", "enroll", "dynsec-admin"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

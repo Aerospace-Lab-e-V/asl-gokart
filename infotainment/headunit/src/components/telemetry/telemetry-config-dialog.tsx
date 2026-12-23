@@ -129,7 +129,7 @@ export const TelemetryConfigDialog = ({ trigger }: { trigger: React.ReactNode })
                             )}
                         </div>
                         <div className="flex flex-col gap-2">
-                            <Label htmlFor="cfg-broker" className="text-base">Pit wall broker</Label>
+                            <Label htmlFor="cfg-broker" className="text-base">Broker</Label>
                             <Input
                                 id="cfg-broker"
                                 className="h-12 text-lg"
