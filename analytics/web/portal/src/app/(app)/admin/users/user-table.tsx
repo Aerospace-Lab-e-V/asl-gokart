@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { toast } from "sonner";
 
 import { ROLE_LABELS } from "~/components/role-badges";
@@ -76,7 +77,12 @@ function UserRow({ user, isViewer }: { user: User; isViewer: boolean }) {
     return (
         <TableRow className={active ? undefined : "text-muted-foreground"}>
             <TableCell className="font-medium">
-                {user.name}
+                <Link
+                    href={`/admin/users/${user.id}`}
+                    className="underline-offset-4 hover:underline"
+                >
+                    {user.name}
+                </Link>
                 {isViewer && <span className="text-muted-foreground font-normal"> (you)</span>}
                 {!active && (
                     <Badge variant="outline" className="ml-2">
@@ -139,8 +145,8 @@ function DeactivateButton({
                 <AlertDialogHeader>
                     <AlertDialogTitle>Deactivate {name}?</AlertDialogTitle>
                     <AlertDialogDescription>
-                        They are signed out now and can&apos;t sign in again until an admin
-                        reactivates the account. Their data stays.
+                        They are signed out now, also on a kart, and can&apos;t sign in again until
+                        an admin reactivates the account. Their data stays.
                     </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>

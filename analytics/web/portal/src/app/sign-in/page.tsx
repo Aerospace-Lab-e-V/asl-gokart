@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { safeNext } from "~/lib/link-code";
 import { getViewer } from "~/server/auth/viewer";
 
 import { SignInButton } from "./sign-in-button";
@@ -18,8 +19,9 @@ export default async function SignInPage({
 }: {
     searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-    if (await getViewer(await headers())) redirect("/");
-    const { error } = await searchParams;
+    const { error, ...params } = await searchParams;
+    const next = safeNext(params.next);
+    if (await getViewer(await headers())) redirect(next ?? "/");
     const message =
         typeof error === "string"
             ? (MESSAGES[error] ?? "The sign-in didn't work. Please try again.")
@@ -36,7 +38,7 @@ export default async function SignInPage({
                     {message}
                 </p>
             )}
-            <SignInButton />
+            <SignInButton next={next} />
         </main>
     );
 }

@@ -7,6 +7,14 @@ it("says which roles were added and removed", () => {
     expect(describeChange("user.roles", details)).toBe("Role added: Engineer. Role removed: Admin");
 });
 
+it("says which key was linked where", () => {
+    const key = { name: "Blue chip", key: "…7280" };
+    expect(describeChange("key.link", { ...key, kart: "kart-01" })).toBe(
+        "Key linked: Blue chip (…7280), tapped on kart-01"
+    );
+    expect(describeChange("key.unlink", key)).toBe("Key unlinked: Blue chip (…7280)");
+});
+
 it("shows actions it doesn't know", () => {
-    expect(describeChange("key.link", { key: "blue" })).toBe('key.link {"key":"blue"}');
+    expect(describeChange("kart.paint", { colour: "blue" })).toBe('kart.paint {"colour":"blue"}');
 });

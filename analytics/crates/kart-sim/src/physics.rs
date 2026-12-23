@@ -182,6 +182,10 @@ pub struct Kart {
     pub v_mps: f64,
     pub laps: u32,
     lap_pace: f64,
+    /// Laps between two stops, and how long a stop lasts.
+    pit_stops: Option<(u32, f64)>,
+    /// What is left of the current stop, including while still braking for it.
+    pit_left_s: f64,
     soc_pct: f64,
     power_avg_w: f64,
     temp_battery: f64,
@@ -210,6 +214,8 @@ impl Kart {
             v_mps: 0.0,
             laps: 0,
             lap_pace,
+            pit_stops: None,
+            pit_left_s: 0.0,
             soc_pct: 100.0,
             power_avg_w: 0.0,
             temp_battery: AMBIENT_C,
@@ -224,7 +230,18 @@ impl Kart {
         }
     }
 
+    /// Stops for `seconds` after every `laps` laps, so that drivers can sign in and out.
+    pub fn with_pit_stops(mut self, laps: u32, seconds: f64) -> Self {
+        self.pit_stops = (laps > 0 && seconds > 0.0).then_some((laps, seconds));
+        // The first driver has to get in as well.
+        self.pit_left_s = self.pit_stops.map_or(0.0, |(_, s)| s);
+        self
+    }
+
     fn target_speed(&self, pose: &Pose) -> f64 {
+        if self.pit_left_s > 0.0 {
+            return 0.0;
+        }
         let (_, top_speed) = self.mode.limits();
         let top_speed = top_speed * self.lap_pace;
         let curve_speed = (LATERAL_GRIP * self.track.radius_m).sqrt().min(top_speed);
@@ -264,11 +281,20 @@ impl Kart {
         let accel = drive_accel - resistance - brake_accel;
         self.t_s += dt;
         self.v_mps = (v + accel * dt).max(0.0);
+        if self.pit_left_s > 0.0 && self.v_mps < 0.1 {
+            self.v_mps = 0.0;
+            self.pit_left_s -= dt;
+        }
         self.s_m += self.v_mps * dt;
         if self.s_m >= self.track.length() {
             self.s_m -= self.track.length();
             self.laps += 1;
             self.lap_pace = 0.92 + 0.08 * self.rng.uniform();
+            if let Some((every, seconds)) = self.pit_stops
+                && self.laps.is_multiple_of(every)
+            {
+                self.pit_left_s = seconds;
+            }
         }
 
         // Electrical
@@ -415,6 +441,26 @@ mod tests {
             assert!(jump < 0.51, "discontinuity at s = {s}: {jump} m");
             prev = p;
         }
+    }
+
+    #[test]
+    fn pit_stops_stand_still_for_as_long_as_asked() {
+        let mut kart = Kart::new(track(), DriveMode::Sport, 1).with_pit_stops(2, 20.0);
+        let dt = 0.01;
+        let mut stops = vec![];
+        let mut standing = 0.0;
+        while kart.laps < 5 {
+            kart.step(dt);
+            if kart.v_mps == 0.0 {
+                standing += dt;
+            } else if standing > 0.0 {
+                stops.push(standing);
+                standing = 0.0;
+            }
+        }
+        // At the start, after lap 2 and after lap 4.
+        assert_eq!(stops.len(), 3, "{stops:?}");
+        assert!(stops.iter().all(|s| (s - 20.0).abs() < 0.1), "{stops:?}");
     }
 
     #[test]

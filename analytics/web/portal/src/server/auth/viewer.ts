@@ -34,11 +34,11 @@ const currentViewer = cache(async () => getViewer(await headers()));
 
 /**
  * For pages. Call it in every page, not only in a layout: layouts are not rendered again when
- * navigating between their pages.
+ * navigating between their pages. `next` is where signing in leads to; see `safeNext`.
  */
-export async function requireViewer(role?: Role): Promise<Viewer> {
+export async function requireViewer(role?: Role, next?: string): Promise<Viewer> {
     const viewer = await currentViewer();
-    if (!viewer) redirect("/sign-in");
+    if (!viewer) redirect(next ? `/sign-in?next=${encodeURIComponent(next)}` : "/sign-in");
     if (role && !viewer.roles.includes(role)) redirect("/");
     return viewer;
 }

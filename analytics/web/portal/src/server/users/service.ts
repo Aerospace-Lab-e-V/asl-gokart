@@ -1,8 +1,9 @@
 import { desc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
-import type { Db } from "~/server/db";
+import type { Db, Tx } from "~/server/db";
 import { auditLog, session, user, type Role } from "~/server/db/schema";
+import { endDrivesOf, refreshKartsOf } from "~/server/drivers/drives";
 
 /** A change that is refused, with a message for the person who tried it. */
 export class UserChangeError extends Error {}
@@ -48,10 +49,11 @@ export async function setRoles(
             subjectId: userId,
             details: { from: before.roles, to: roles },
         });
+        await refreshKartsOf(tx, userId);
     });
 }
 
-/** Deactivating also ends the user's sessions. Their data stays (ADR-0003). */
+/** Deactivating also ends the user's sessions and signs them out of a kart. Their data stays (ADR-0003). */
 export async function setActive(
     db: Db,
     actorId: string,
@@ -68,7 +70,10 @@ export async function setActive(
             .update(user)
             .set({ deactivatedAt: active ? null : new Date() })
             .where(eq(user.id, userId));
-        if (!active) await tx.delete(session).where(eq(session.userId, userId));
+        if (!active) {
+            await tx.delete(session).where(eq(session.userId, userId));
+            await endDrivesOf(tx, { userId }, "DEACTIVATED");
+        }
         await tx.insert(auditLog).values({
             actorId,
             action: active ? "user.reactivate" : "user.deactivate",
@@ -120,8 +125,6 @@ export function listAuditLog(db: Db, { before, limit }: { before?: number; limit
         .orderBy(desc(auditLog.id))
         .limit(limit);
 }
-
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /**
  * Runs a change while nobody else can change users, and checks the actor's rights inside it.

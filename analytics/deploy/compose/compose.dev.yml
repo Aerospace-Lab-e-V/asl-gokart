@@ -96,6 +96,8 @@ services:
       SIM_OUTPUT: sero
       SIM_SERO_INTERFACE: eth0
       SIM_DRIVE_MODE: sport
+      # Drivers can only sign in and out at standstill.
+      SIM_PIT_STOP_S: ${SIM_PIT_STOP_S:-0}
       RUST_LOG: info
 
   kart-agent:
@@ -115,6 +117,8 @@ services:
     environment:
       KART_AGENT_CONFIG: /etc/kart-agent-dev.toml
       KART_AGENT_API_ALLOW_REMOTE: "true"
+      # Taps without a key reader: POST /v1/driver/simulated-key
+      KART_AGENT_SIMULATED_KEYS: "true"
       RUST_LOG: info
     restart: on-failure
 

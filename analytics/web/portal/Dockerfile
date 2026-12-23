@@ -13,6 +13,8 @@ COPY web/portal ./
 RUN SKIP_ENV_VALIDATION=1 NEXT_TELEMETRY_DISABLED=1 bun run build
 # The commands as single files, so the image needs neither Bun nor node_modules for them.
 RUN bun build scripts/migrate.ts scripts/make-admin.ts --target node --outdir dist-scripts --entry-naming '[name].mjs'
+# The worker (src/worker) runs from the same image: `node worker.mjs`.
+RUN bun build src/worker/main.ts --target node --outfile dist-scripts/worker.mjs
 
 FROM node:24-alpine
 WORKDIR /app

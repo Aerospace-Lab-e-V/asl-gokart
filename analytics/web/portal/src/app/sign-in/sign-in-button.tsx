@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "~/components/ui/button";
 import { authClient } from "~/lib/auth-client";
 
-export function SignInButton() {
+export function SignInButton({ next = "/" }: { next?: string }) {
     const [pending, setPending] = useState(false);
 
     async function signIn() {
@@ -14,7 +14,7 @@ export function SignInButton() {
         // On success the browser leaves for the lab's sign-in page.
         const { error } = await authClient.signIn.social({
             provider: "keycloak",
-            callbackURL: "/",
+            callbackURL: next,
         });
         if (error) {
             setPending(false);

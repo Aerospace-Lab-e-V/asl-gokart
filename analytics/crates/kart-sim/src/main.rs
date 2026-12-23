@@ -72,6 +72,14 @@ struct Args {
     #[arg(long, env = "SIM_TRACK_LON", default_value_t = 11.0)]
     track_lon: f64,
 
+    /// Stand still this long at the start and after every `--stint-laps` laps, to try out
+    /// signing in and out (0 = never stop).
+    #[arg(long, env = "SIM_PIT_STOP_S", default_value_t = 0)]
+    pit_stop_s: u32,
+
+    #[arg(long, env = "SIM_STINT_LAPS", default_value_t = 3)]
+    stint_laps: u32,
+
     /// Noise seed (default: random).
     #[arg(long)]
     seed: Option<u64>,
@@ -105,7 +113,8 @@ async fn main() -> Result<()> {
         Track::new(args.track_lat, args.track_lon),
         args.drive_mode,
         seed,
-    );
+    )
+    .with_pit_stops(args.stint_laps, args.pit_stop_s.into());
     if args.output == Output::Sero {
         return sero_out::run(&args, kart).await;
     }

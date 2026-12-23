@@ -1,15 +1,9 @@
-import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
+import { refusable } from "~/server/api/refusable";
 import { adminProcedure, createTRPCRouter } from "~/server/api/trpc";
 import { revokeBrokerLogins } from "~/server/live/broker-logins";
-import {
-    listAuditLog,
-    listUsers,
-    setActive,
-    setRoles,
-    UserChangeError,
-} from "~/server/users/service";
+import { listAuditLog, listUsers, setActive, setRoles } from "~/server/users/service";
 
 const PAGE_SIZE = 50;
 
@@ -39,15 +33,3 @@ export const adminRouter = createTRPCRouter({
             };
         }),
 });
-
-/** Passes the reason for a refused change on to the page; other errors stay on the server. */
-async function refusable(change: Promise<void>): Promise<void> {
-    try {
-        await change;
-    } catch (error) {
-        if (error instanceof UserChangeError) {
-            throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
-        }
-        throw error;
-    }
-}

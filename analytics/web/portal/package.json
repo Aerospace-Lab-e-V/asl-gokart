@@ -12,6 +12,7 @@
         "build": "next build",
         "db:generate": "drizzle-kit generate",
         "db:migrate": "bun scripts/migrate.ts",
+        "worker": "bun src/worker/main.ts",
         "make-admin": "bun scripts/make-admin.ts",
         "lint": "oxlint",
         "format": "prettier . --write",
