@@ -8,6 +8,7 @@ import {
     text,
     timestamp,
     uniqueIndex,
+    uuid,
 } from "drizzle-orm/pg-core";
 
 /** Everything the portal owns. The telemetry tables in `public` belong to ingest. */
@@ -105,4 +106,75 @@ export const auditLog = portal.table(
         details: jsonb("details").notNull().default({}),
     },
     (t) => [index("audit_log_at_idx").on(t.at)]
+);
+
+/** RFID keys that sign their owner in on a kart (ADR-0003). Unlinking deletes the row. */
+export const driverKey = portal.table(
+    "driver_key",
+    {
+        id: uuid("id").primaryKey().defaultRandom(),
+        /** What the reader sees, upper-case hex. Enough to copy the key: never show it in full. */
+        uid: text("uid").notNull().unique(),
+        userId: text("user_id")
+            .notNull()
+            .references(() => user.id),
+        name: text("name").notNull(),
+        linkedAt: time("linked_at").notNull().defaultNow(),
+    },
+    (t) => [index("driver_key_user_idx").on(t.userId)]
+);
+
+/** An unknown key that was tapped on a kart and can be linked with this code. One per key. */
+export const keyLinkCode = portal.table("key_link_code", {
+    code: text("code").primaryKey(),
+    uid: text("uid").notNull().unique(),
+    kartId: text("kart_id").notNull(),
+    /** The kart's request, to tell its headunit once the key is linked. */
+    signInId: uuid("sign_in_id").notNull(),
+    expiresAt: time("expires_at").notNull(),
+});
+
+export const driveEnd = portal.enum("drive_end", [
+    "MANUAL",
+    "SWITCHED",
+    "IDLE",
+    /** The kart restarted or was switched off. */
+    "POWER_OFF",
+    "OTHER_KART",
+    "KEY_UNLINKED",
+    "DEACTIVATED",
+]);
+export type DriveEnd = (typeof driveEnd.enumValues)[number];
+
+/**
+ * One driver on one kart, from sign-in to sign-out. Laps and samples of the kart in between are
+ * theirs; everything outside of a drive was driven as a guest.
+ */
+export const drive = portal.table(
+    "drive",
+    {
+        /** The sign-in's ID, from the kart. */
+        id: uuid("id").primaryKey(),
+        kartId: text("kart_id").notNull(),
+        /** The kart's telemetry session (`public.sessions`). */
+        sessionId: uuid("session_id").notNull(),
+        userId: text("user_id")
+            .notNull()
+            .references(() => user.id),
+        keyId: uuid("key_id").references(() => driverKey.id, { onDelete: "set null" }),
+        requestedAt: time("requested_at").notNull().defaultNow(),
+        /** Kart time. NULL until the kart has confirmed that the driver is active. */
+        startedAt: time("started_at"),
+        endedAt: time("ended_at"),
+        endReason: driveEnd("end_reason"),
+        /** The kart knows that it is over, so there is nothing left to tell it. */
+        closed: boolean("closed").notNull().default(false),
+    },
+    (t) => [
+        index("drive_open_idx")
+            .on(t.kartId, t.requestedAt)
+            .where(sql`NOT ${t.closed}`),
+        index("drive_started_idx").on(t.startedAt),
+        index("drive_user_idx").on(t.userId, t.startedAt),
+    ]
 );

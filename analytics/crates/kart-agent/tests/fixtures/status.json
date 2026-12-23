@@ -89,6 +89,28 @@
       "t_us": 1792400000700000
     }
   },
+  "driver": {
+    "state": "signed_in",
+    "driver": {
+      "user_id": "u-1",
+      "name": "Ada Example",
+      "roles": [
+        "DRIVER",
+        "ENGINEER"
+      ]
+    },
+    "since_us": 1792400000000000,
+    "link": {
+      "code": "7KMP-Q2XW",
+      "url": "https://portal.example/link/7KMP-Q2XW",
+      "expires_at_s": 1792400600
+    },
+    "notice": {
+      "kind": "signed_in",
+      "name": "Ada Example",
+      "t_us": 1792400000000000
+    }
+  },
   "live": {
     "enabled": true,
     "configured": true,

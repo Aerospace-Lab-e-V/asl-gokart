@@ -13,6 +13,10 @@
 //!   `kart_id`): requests a certificate and broker login, see [`crate::identity`]. Answers
 //!   once the code to show is known.
 //! - `DELETE /v1/enroll`: cancels a pending request.
+//! - `DELETE /v1/driver`: signs the driver out; 409 while the kart moves. Answers with
+//!   [`crate::status::DriverStatus`] (also part of the status). Signing in takes a key.
+//! - `POST /v1/driver/simulated-key` `{"uid": "04789B0A927280"}`: a tap without a key reader.
+//!   Only exists with `--simulated-keys` (development).
 //!
 //! There is no authentication: the API listens on loopback and rejects requests whose
 //! `Host` is not loopback (DNS rebinding). It sends no CORS headers and only accepts
@@ -30,16 +34,18 @@ use axum::{
         IntoResponse, Response,
         sse::{KeepAlive, Sse},
     },
-    routing::get,
+    routing::{delete, get, post},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tracing::info;
 
 use crate::{
     config::{self, Loaded, Sources},
+    driver::{self, SignOutError},
     identity::Enrollment,
+    nfc::chip::Uid,
     status::Shared,
     stream::{self, Tap},
     systemd,
@@ -64,6 +70,8 @@ pub struct ApiState {
     /// Set when the API shuts down; ends open streams.
     pub stop: watch::Receiver<bool>,
     pub enrollment: Arc<Enrollment>,
+    pub driver: mpsc::Sender<driver::Input>,
+    pub simulated_keys: bool,
 }
 
 #[derive(Serialize)]
@@ -74,7 +82,11 @@ struct ConfigReply<'a> {
 }
 
 pub fn router(state: Arc<ApiState>) -> Router {
-    Router::new()
+    let mut router = Router::new();
+    if state.simulated_keys {
+        router = router.route("/v1/driver/simulated-key", post(simulated_key));
+    }
+    router
         .route("/v1/health", get(health))
         .route("/v1/status", get(status))
         .route("/v1/config", get(get_config).put(put_config))
@@ -83,6 +95,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
             "/v1/enroll",
             get(get_enroll).post(start_enroll).delete(cancel_enroll),
         )
+        .route("/v1/driver", delete(sign_out))
         .layer(middleware::from_fn_with_state(state.clone(), loopback_host))
         .with_state(state)
 }
@@ -190,6 +203,42 @@ async fn start_enroll(State(s): State<Arc<ApiState>>, Json(body): Json<EnrollBod
 async fn cancel_enroll(State(s): State<Arc<ApiState>>) -> impl IntoResponse {
     s.enrollment.cancel();
     Json(s.shared.snapshot().enrollment)
+}
+
+async fn sign_out(State(s): State<Arc<ApiState>>) -> Response {
+    let (reply, answer) = oneshot::channel();
+    let sent = s.driver.send(driver::Input::SignOut(reply)).await;
+    match (sent, answer.await) {
+        (Ok(()), Ok(Ok(()))) => Json(s.shared.snapshot().driver).into_response(),
+        (Ok(()), Ok(Err(SignOutError::Moving))) => (
+            StatusCode::CONFLICT,
+            Json(json!({ "error": "stop the kart first" })),
+        )
+            .into_response(),
+        _ => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": "kart-agent is restarting" })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct SimulatedKey {
+    uid: String,
+}
+
+async fn simulated_key(
+    State(s): State<Arc<ApiState>>,
+    Json(key): Json<SimulatedKey>,
+) -> StatusCode {
+    let Some(uid) = Uid::from_hex(&key.uid) else {
+        return StatusCode::UNPROCESSABLE_ENTITY;
+    };
+    match s.driver.send(driver::Input::Key(uid)).await {
+        Ok(()) => StatusCode::ACCEPTED,
+        Err(_) => StatusCode::SERVICE_UNAVAILABLE,
+    }
 }
 
 async fn loopback_host(State(s): State<Arc<ApiState>>, req: Request, next: Next) -> Response {

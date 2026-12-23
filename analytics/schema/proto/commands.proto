@@ -2,7 +2,116 @@ syntax = "proto3";
 
 package kart.commands.v1;
 
-// Parameter change requests (kart/{id}/cmd) and acknowledgments (kart/{id}/cmd/ack).
-// Driver profiles go on kart/{id}/profile, see docs/adr/0003-driver-profiles-and-remote-limits.md.
-// Not defined yet: arrives with driver sign-in and the portal's worker (docs/adr/0005-portal.md).
+// Driver sign-in between a kart and the portal's worker (ADR-0003, "MQTT").
 // Safety-relevant: changes to this file need a second reviewer.
+//
+// Every sign-in has an ID, assigned by the kart. Nothing here has to arrive exactly once:
+//  - The worker keeps the kart's current sign-in as the retained Profile, and publishes it again
+//    whenever it (re)connects.
+//  - A kart that receives a Profile for a sign-in that is not active on it (rebooted meanwhile,
+//    signed out while offline, answer came too late) reports it as signed out.
+// So a restart or a lost message on either side sorts itself out.
+//
+// Not defined yet: speed limits, approvals with a key and the temporary guest limit.
+
+// kart/{id}/driver, kart to cloud, QoS 1.
+message DriverEvent {
+  // The sign-in this is about (UUIDv7).
+  string sign_in_id = 1;
+  // When it happened, Unix time in microseconds (kart clock, like the samples). 0: the kart
+  // does not know, only that this sign-in is not active on it.
+  sint64 t_us = 2;
+  oneof event {
+    SignIn sign_in = 3;
+    SignOut sign_out = 4;
+  }
+}
+
+// Someone tapped a key. Nobody is signed in until the Profile has arrived.
+message SignIn {
+  // The key's identifier, upper-case hex. Enough to copy the key: never log it.
+  string key_uid = 1;
+  // The kart's telemetry session.
+  string session_id = 2;
+}
+
+// The sign-in has ended, or never became active on the kart.
+message SignOut {
+  SignOutReason reason = 1;
+}
+
+enum SignOutReason {
+  SIGN_OUT_REASON_UNSPECIFIED = 0;
+  // Same key again, or the button on the headunit.
+  SIGN_OUT_REASON_MANUAL = 1;
+  // Another driver signed in on this kart.
+  SIGN_OUT_REASON_SWITCHED = 2;
+  // Too long at standstill.
+  SIGN_OUT_REASON_IDLE = 3;
+  // The worker ended it (Profile without a driver).
+  SIGN_OUT_REASON_REMOTE = 4;
+  // Not active on the kart: it restarted, or the Profile came too late or while driving.
+  SIGN_OUT_REASON_NOT_ACTIVE = 5;
+}
+
+// kart/{id}/driver/result, cloud to kart, QoS 1, not retained: anything but a successful sign-in.
+message DriverResult {
+  // The sign-in request this answers.
+  string sign_in_id = 1;
+  oneof result {
+    LinkCode link_code = 2;
+    KeyLinked key_linked = 3;
+    Refused refused = 4;
+  }
+}
+
+// The key belongs to nobody yet. Whoever holds it opens `url` (or enters `code` in the portal).
+message LinkCode {
+  string code = 1;
+  string url = 2;
+  sint64 expires_at_s = 3;
+}
+
+// The key was linked with the code this request got. It signs nobody in: tap it again.
+message KeyLinked {
+  // Whose key it is now.
+  string name = 1;
+}
+
+message Refused {
+  RefusedReason reason = 1;
+}
+
+enum RefusedReason {
+  REFUSED_REASON_UNSPECIFIED = 0;
+  REFUSED_REASON_USER_DEACTIVATED = 1;
+}
+
+// kart/{id}/profile, cloud to kart, QoS 1, retained. An empty payload means that there is
+// nothing to say: the kart keeps its state.
+message Profile {
+  string sign_in_id = 1;
+  // Unset: this sign-in has ended, go back to GUEST.
+  Driver driver = 2;
+}
+
+message Driver {
+  string user_id = 1;
+  string name = 2;
+  repeated Role roles = 3;
+}
+
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_DRIVER = 1;
+  ROLE_ENGINEER = 2;
+  ROLE_ADMIN = 3;
+}
+
+// kart/{id}/cmd/ack, kart to cloud, QoS 1: the Profile of this sign-in is active on the kart.
+message ProfileAck {
+  string sign_in_id = 1;
+  // When the driver became active, Unix time in microseconds (kart clock). The same on every
+  // repetition.
+  sint64 active_since_us = 2;
+}

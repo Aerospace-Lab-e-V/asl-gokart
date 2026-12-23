@@ -18,6 +18,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                         <Link href="/live" className="hover:underline">
                             Live
                         </Link>
+                        <Link href="/drives" className="hover:underline">
+                            Drives
+                        </Link>
+                        <Link href="/keys" className="hover:underline">
+                            My keys
+                        </Link>
                         {viewer.roles.includes("ADMIN") && (
                             <>
                                 <Link href="/admin/users" className="hover:underline">

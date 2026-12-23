@@ -6,7 +6,8 @@
 //! (one Sero event or one GPS epoch) as JSON by catalog name:
 //! `{"t_us":…,"samples":{"gps.lat":48.6,…}}`. A `key` event is one tap at the key reader
 //! (see [`crate::nfc`]): `{"t_us":…,"usable":true}`, without the key's identifier. Taps are
-//! not in the snapshot, so a reconnect does not repeat one. `tests/fixtures/stream.sse` is
+//! not in the snapshot, so a reconnect does not repeat one. A `driver` event (`{}`) says that
+//! `driver` in the status has changed and is worth reading now. `tests/fixtures/stream.sse` is
 //! the contract the headunit's agent adapter is tested against. See ADR-0002.
 
 use std::{
@@ -37,8 +38,16 @@ pub struct KeyTap {
 pub struct Tap {
     latest: Mutex<HashMap<u32, Sample>>,
     tx: broadcast::Sender<Arc<Vec<Sample>>>,
-    /// A channel of its own, so a subscriber that lags behind in samples misses no key.
-    keys: broadcast::Sender<KeyTap>,
+    /// A channel of its own, so a subscriber that lags behind in samples misses nothing here.
+    notes: broadcast::Sender<Note>,
+}
+
+/// Something other than a sample.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Note {
+    Key(KeyTap),
+    /// See [`crate::status::DriverStatus`].
+    DriverChanged,
 }
 
 impl Default for Tap {
@@ -46,7 +55,7 @@ impl Default for Tap {
         Self {
             latest: Mutex::default(),
             tx: broadcast::channel(CAPACITY).0,
-            keys: broadcast::channel(16).0,
+            notes: broadcast::channel(16).0,
         }
     }
 }
@@ -65,11 +74,23 @@ impl Tap {
     }
 
     pub fn key(&self, key: KeyTap) {
-        let _ = self.keys.send(key);
+        let _ = self.notes.send(Note::Key(key));
     }
 
-    pub fn subscribe_keys(&self) -> broadcast::Receiver<KeyTap> {
-        self.keys.subscribe()
+    pub fn driver_changed(&self) {
+        let _ = self.notes.send(Note::DriverChanged);
+    }
+
+    pub fn subscribe_notes(&self) -> broadcast::Receiver<Note> {
+        self.notes.subscribe()
+    }
+
+    pub fn latest(&self, signal_id: u32) -> Option<Sample> {
+        self.latest
+            .lock()
+            .expect("tap lock")
+            .get(&signal_id)
+            .copied()
     }
 
     /// The last value of every signal, oldest first.
@@ -128,16 +149,16 @@ pub fn events(
     tap: Arc<Tap>,
     stop: watch::Receiver<bool>,
 ) -> impl Stream<Item = Result<Event, Infallible>> + Send + 'static {
-    let keys = tap.subscribe_keys();
+    let notes = tap.subscribe_notes();
     let (snapshot, rx) = tap.subscribe();
     let live = stream::unfold(
-        (tap, rx, keys, stop),
-        |(tap, mut rx, mut keys, mut stop)| async move {
+        (tap, rx, notes, stop),
+        |(tap, mut rx, mut notes, mut stop)| async move {
             let events = tokio::select! {
                 biased;
                 _ = stop.wait_for(|&stopped| stopped) => return None,
-                received = keys.recv() => match received {
-                    Ok(key) => vec![key_event(&key)],
+                received = notes.recv() => match received {
+                    Ok(note) => vec![note_event(&note)],
                     Err(broadcast::error::RecvError::Lagged(_)) => vec![],
                     Err(broadcast::error::RecvError::Closed) => return None,
                 },
@@ -150,7 +171,7 @@ pub fn events(
                     Err(broadcast::error::RecvError::Closed) => return None,
                 },
             };
-            Some((stream::iter(events), (tap, rx, keys, stop)))
+            Some((stream::iter(events), (tap, rx, notes, stop)))
         },
     )
     .flatten();
@@ -164,9 +185,13 @@ fn sample_events(samples: &[Sample]) -> Vec<Event> {
         .collect()
 }
 
-fn key_event(key: &KeyTap) -> Event {
-    let data = serde_json::to_string(key).expect("a key tap serialises");
-    Event::default().event("key").data(data)
+fn note_event(note: &Note) -> Event {
+    match note {
+        Note::Key(key) => Event::default()
+            .event("key")
+            .data(serde_json::to_string(key).expect("a key tap serialises")),
+        Note::DriverChanged => Event::default().event("driver").data("{}"),
+    }
 }
 
 #[cfg(test)]

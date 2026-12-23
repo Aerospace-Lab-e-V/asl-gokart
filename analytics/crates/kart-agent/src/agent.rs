@@ -21,7 +21,7 @@ use crate::{
     api::{self, ApiState, Control},
     clock,
     config::{Loaded, Sources},
-    gps,
+    driver, gps,
     identity::{Enrollment, Identity},
     log::{LogWriter, SessionInfo},
     nfc,
@@ -41,11 +41,15 @@ pub const VERSION: &str = match option_env!("KART_AGENT_VERSION") {
 /// Everything that outlives a single run.
 pub struct Context {
     pub state_dir: PathBuf,
+    /// Survives agent restarts but not reboots (tmpfs).
+    pub runtime_dir: PathBuf,
     pub sources: Sources,
     pub shared: Arc<Shared>,
     pub session: Arc<Mutex<Session>>,
     pub started: Instant,
     pub allow_remote_api: bool,
+    /// Accept taps over the API (`POST /v1/driver/simulated-key`), without a key reader.
+    pub simulated_keys: bool,
     pub enrollment: Arc<Enrollment>,
 }
 
@@ -93,6 +97,7 @@ pub async fn run(ctx: &Context, loaded: Loaded) -> Result<Exit> {
 
     let (control_tx, mut control_rx) = mpsc::unbounded_channel();
     let tap = Arc::new(Tap::default());
+    let (driver_tx, driver_rx) = mpsc::channel(16);
     // Stops the API: its graceful shutdown and every open stream.
     let (stop_api, mut api_stopped) = watch::channel(false);
     let api_state = Arc::new(ApiState {
@@ -104,6 +109,8 @@ pub async fn run(ctx: &Context, loaded: Loaded) -> Result<Exit> {
         tap: tap.clone(),
         stop: api_stopped.clone(),
         enrollment: ctx.enrollment.clone(),
+        driver: driver_tx.clone(),
+        simulated_keys: ctx.simulated_keys,
     });
     let listener = TcpListener::bind(listen)
         .await
@@ -163,9 +170,33 @@ pub async fn run(ctx: &Context, loaded: Loaded) -> Result<Exit> {
             ctx.shared.clone(),
             tap.clone(),
             log.clone(),
+            driver_tx.clone(),
         )
         .run(provider_stop.clone()),
     );
+    let (uplink_tx, uplink_rx) = mpsc::channel(16);
+    let (messages_tx, mut messages_rx) = mpsc::channel(16);
+    let driver = tokio::spawn(
+        driver::Provider {
+            kart_id: cfg.kart_id.clone(),
+            session_id: ctx.shared.snapshot().session.id,
+            boot_id: ctx.shared.snapshot().session.boot_id,
+            runtime_dir: ctx.runtime_dir.clone(),
+            shared: ctx.shared.clone(),
+            tap: tap.clone(),
+            log: log.clone(),
+            uplink: uplink_tx,
+        }
+        .run(driver_rx, provider_stop.clone()),
+    );
+    // Ends with the pipeline, which holds the only sender.
+    tokio::spawn(async move {
+        while let Some(m) = messages_rx.recv().await {
+            if driver_tx.send(driver::Input::Message(m)).await.is_err() {
+                break;
+            }
+        }
+    });
     let provider = tokio::spawn(
         sero::Provider::new(
             cfg.sero.clone(),
@@ -185,8 +216,9 @@ pub async fn run(ctx: &Context, loaded: Loaded) -> Result<Exit> {
             tap,
             identity,
             extra_ca,
+            driver_messages: messages_tx,
         }
-        .run(samples_rx, live_rx),
+        .run(samples_rx, live_rx, uplink_rx),
     );
 
     systemd::ready();
@@ -222,6 +254,7 @@ pub async fn run(ctx: &Context, loaded: Loaded) -> Result<Exit> {
     let _ = provider.await;
     let _ = gps.await;
     let _ = nfc.await;
+    let _ = driver.await;
     let _ = pipeline.await;
     log.event("agent.stopped", json!({ "exit": format!("{exit:?}") }));
     drop(log);

@@ -179,7 +179,7 @@ cp /root/bundle-$V/deploy/compose/.env.example .env              # fill in; gene
 chmod 600 .env update.conf
 ```
 
-Broker users live in Mosquitto's dynamic security plugin, not in a file (ADR-0004). On its first start the broker creates the plugin's file with the admin user `dynsec-admin` (`MQTT_DYNSEC_ADMIN_PASSWORD`); the enroll service then creates the `ingest` user from `.env` and keeps it in sync on every start. Changing `INGEST_MQTT_PASSWORD` therefore only needs a redeploy (`kart-analytics-update --force`); changing the admin password needs `mosquitto_ctrl` in the broker container as well (`setClientPassword dynsec-admin`).
+Broker users live in Mosquitto's dynamic security plugin, not in a file (ADR-0004). On its first start the broker creates the plugin's file with the admin user `dynsec-admin` (`MQTT_DYNSEC_ADMIN_PASSWORD`); the enroll service then creates the `ingest` and `portal-worker` users from `.env` and keeps them in sync on every start. Changing `INGEST_MQTT_PASSWORD` or `WORKER_MQTT_PASSWORD` therefore only needs a redeploy (`kart-analytics-update --force`); changing the admin password needs `mosquitto_ctrl` in the broker container as well (`setClientPassword dynsec-admin`).
 
 The database passwords take effect only when the database volume is created on the first start. Changing them later means `ALTER ROLE … PASSWORD` in the database as well.
 
@@ -333,7 +333,7 @@ To test before the border Nginx serves the portal, also add `http://<VM_IP>:8080
 
 ### 8.3 Configure the portal
 
-1. **Settings.** Fill in the portal's part of `/etc/kart-analytics/.env` (see `.env.example`). All of it is required: without it the stack does not start and the updater rolls back.
+1. **Settings.** Fill in the portal's part of `/etc/kart-analytics/.env` (see `.env.example`) and `WORKER_MQTT_PASSWORD`, the broker login of the portal's worker. All of it is required: without it the stack does not start and the updater rolls back.
 2. **Deploy:** `kart-analytics-update --force`.
 3. **First admin.** They sign in once, then:
 

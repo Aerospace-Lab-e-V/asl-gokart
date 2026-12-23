@@ -9,6 +9,7 @@ pub mod agent;
 pub mod api;
 pub mod clock;
 pub mod config;
+pub mod driver;
 pub mod gps;
 pub mod identity;
 pub mod log;

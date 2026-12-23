@@ -100,6 +100,7 @@ export const api = {
         putConfig: call<ConfigReply, [ConfigPatch]>(CH.agent.putConfig),
         enroll: call<Enrollment, [requestedId?: string]>(CH.agent.enroll),
         cancelEnroll: call<Enrollment>(CH.agent.cancelEnroll),
+        signOut: call<void>(CH.agent.signOut),
     },
     mapPacks: {
         list: call<MapPacksState>(CH.mapPacks.list),

@@ -1,6 +1,6 @@
 import { BrowserWindow, ipcMain } from "electron";
 import { CH } from "@/ipc/channels";
-import { cancelEnrollment, getConfig, getStatus, putConfig, startEnrollment } from "@/main/kart-agent-client";
+import { cancelEnrollment, getConfig, getStatus, putConfig, signOutDriver, startEnrollment } from "@/main/kart-agent-client";
 import type { AgentState, ConfigPatch } from "@/services/kart-agent/schema";
 import { isAdmin, requireAdmin } from "./admin";
 
@@ -11,6 +11,10 @@ const POLL_MS = 1000;
 let state: AgentState = { status: null, error: null };
 let timer: ReturnType<typeof setTimeout> | null = null;
 let running = false;
+let polling = false;
+/** Asked for while a poll was under way, which may have read the status just before the news. */
+let pollAgain = false;
+let push: (state: AgentState) => void = () => {};
 
 /** One poll. The last status is kept while the agent is unreachable; `error` says why. */
 export async function pollAgent(): Promise<AgentState> {
@@ -29,6 +33,24 @@ export function forRenderer(full: AgentState): AgentState {
     return { ...full, status: { ...full.status, nfc: { ...nfc, last_key: { ...nfc.last_key, uid: null } } } };
 }
 
+/** Polls now and then every POLL_MS after the last poll finished, so a slow agent never stacks requests. */
+export async function pollNow(): Promise<void> {
+    if (!running) return;
+    if (polling) {
+        pollAgain = true;
+        return;
+    }
+    polling = true;
+    if (timer) clearTimeout(timer);
+    do {
+        pollAgain = false;
+        const next = await pollAgent();
+        if (running) push(next);
+    } while (running && pollAgain);
+    polling = false;
+    if (running) timer = setTimeout(pollNow, POLL_MS);
+}
+
 export function registerKartAgentListeners(mainWindow: BrowserWindow): void {
     ipcMain.handle(CH.agent.getState, () => forRenderer(state));
     ipcMain.handle(CH.agent.getConfig, () => getConfig());
@@ -40,16 +62,13 @@ export function registerKartAgentListeners(mainWindow: BrowserWindow): void {
         )
     );
     ipcMain.handle(CH.agent.cancelEnroll, requireAdmin(() => cancelEnrollment()));
+    ipcMain.handle(CH.agent.signOut, () => signOutDriver());
 
-    running = true;
-    // Next poll starts after the previous one finished, so a slow agent never stacks requests.
-    const tick = async () => {
-        const next = await pollAgent();
-        if (!running) return;
+    push = (next) => {
         if (!mainWindow.isDestroyed()) mainWindow.webContents.send(CH.agent.state, forRenderer(next));
-        timer = setTimeout(tick, POLL_MS);
     };
-    void tick();
+    running = true;
+    void pollNow();
 }
 
 export function stopKartAgent(): void {

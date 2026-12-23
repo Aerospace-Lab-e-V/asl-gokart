@@ -77,6 +77,8 @@ export const CH = {
         enroll: "agent:enroll",
         /** invoke -> Enrollment; admin only */
         cancelEnroll: "agent:cancel-enroll",
+        /** invoke: signs the driver out */
+        signOut: "agent:sign-out",
     },
     mapPacks: {
         /** invoke -> MapPacksState, after reading the map server's list again */

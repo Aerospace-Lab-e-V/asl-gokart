@@ -41,6 +41,7 @@ services:
       MQTT_DYNSEC_ADMIN_PASSWORD: ${MQTT_DYNSEC_ADMIN_PASSWORD:?set in .env}
       # The service keeps these internal broker users in sync with .env on every start.
       INGEST_MQTT_PASSWORD: ${INGEST_MQTT_PASSWORD:?set in .env}
+      WORKER_MQTT_PASSWORD: ${WORKER_MQTT_PASSWORD:?set in .env}
       # For the portal's API on :8084 (compose network only).
       ENROLL_PORTAL_SECRET: ${PORTAL_ENROLL_SECRET:?set in .env}
       RUST_LOG: info
@@ -128,6 +129,31 @@ services:
       ENROLL_URL: http://enroll:8084
       ENROLL_SECRET: ${PORTAL_ENROLL_SECRET}
       GRAFANA_ROOT_URL: ${GRAFANA_ROOT_URL:?set in .env}
+
+  # The portal's worker (ADR-0005): signs drivers in on the karts. The only one that may publish
+  # to them.
+  portal-worker:
+    image: ${REGISTRY:-ghcr.io/aerospace-lab-e-v}/kart-portal:${KART_VERSION:?set by the updater}
+    command: ["node", "worker.mjs"]
+    restart: unless-stopped
+    depends_on:
+      # Applies the database migrations when it starts.
+      portal:
+        condition: service_healthy
+      mosquitto:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://portal:${PORTAL_DB_PASSWORD}@timescaledb:5432/telemetry
+      # Broker user `portal-worker`, kept by the enroll service (pinned to its client id).
+      MQTT_URL: mqtt://portal-worker:${WORKER_MQTT_PASSWORD}@mosquitto:1883
+      PORTAL_URL: ${PORTAL_URL}
+      WORKER_READY_FILE: /tmp/ready
+    # Connected to the broker, with a login that may read the sign-ins.
+    healthcheck:
+      test: ["CMD", "test", "-e", "/tmp/ready"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
 
   # One origin for the portal and the live view's MQTT over WebSocket.
   portal-proxy:

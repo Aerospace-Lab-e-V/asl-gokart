@@ -41,7 +41,7 @@ test("the agent's stream fixture parses the same in any chunking", () => {
             events.push(...parsed.events);
         }
         expect(buffer).toBe("");
-        expect(events.map((e) => e.event)).toEqual(["samples", "samples", "key"]);
+        expect(events.map((e) => e.event)).toEqual(["samples", "samples", "key", "driver"]);
     }
 });
 
@@ -61,15 +61,16 @@ test("keep-alives, unknown events and malformed frames are skipped", () => {
     expect(get("gps.fix")).toBeUndefined();
 });
 
-test("a key tap reaches the callback, a malformed one does not", async () => {
+test("a key tap reaches its listener, a malformed one does not; so does news about the driver", async () => {
     const onKeyTap = jest.fn();
-    handleEvent({ event: "key", data: '{"t_us":1}' }, onKeyTap);
-    handleEvent({ event: "key", data: "{nope" }, onKeyTap);
+    const onDriver = jest.fn();
+    handleEvent({ event: "key", data: '{"t_us":1}' }, { onKeyTap });
+    handleEvent({ event: "key", data: "{nope" }, { onKeyTap });
     expect(onKeyTap).not.toHaveBeenCalled();
 
     globalThis.fetch = jest.fn().mockResolvedValueOnce(new Response(wire)).mockRejectedValue(new TypeError("fetch failed"));
-    startAgentStream(onKeyTap);
-    await until(() => onKeyTap.mock.calls.length > 0);
+    startAgentStream({ onKeyTap, onDriver });
+    await until(() => onDriver.mock.calls.length > 0);
     expect(onKeyTap.mock.calls).toEqual([[{ t_us: 1792400001500000, usable: true }]]);
 });
 

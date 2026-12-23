@@ -33,8 +33,8 @@ flowchart TB
         db[("TimescaleDB")]
         grafana["Grafana<br/>(history, near-live)"]
         portal["Portal, Next.js<br/>(live view, users, roles)"]
-        worker["Portal worker<br/>(sign-ins, limits)"]
-        userdb[("Portal schema<br/>users, roles; later keys, profiles")]
+        worker["Portal worker<br/>(driver sign-in)"]
+        userdb[("Portal schema<br/>users, roles, keys, drives")]
     end
 
     ecus -->|"Sero/UDP events"| agent
@@ -64,14 +64,11 @@ flowchart TB
     portal -->|"OIDC sign-in"| keycloak
     portal --> userdb
     portal -->|"short-lived broker logins"| enroll
-    userdb -.-> worker
-    worker <-.->|"profiles, limits, sign-ins"| broker
-
-    classDef planned stroke-dasharray: 5 5
-    class worker planned
+    userdb <--> worker
+    worker <-->|"sign-ins, profiles"| broker
 ```
 
-Dashed parts are planned. Also planned: backfill of log chunks from the kart, and remote commands, which kart-agent will validate, apply and acknowledge.
+Planned: backfill of log chunks from the kart, limits in the drivers' profiles, and remote commands, which kart-agent will validate, apply and acknowledge.
 
 **Latency target:** aim for ≤ 250 ms from ECU to the screen in the pits; 500 ms is the hard limit. Budget: 25–50 ms batching, 50–150 ms LTE uplink, ~5 ms border proxy and broker, leaving tens of milliseconds for the browser to decode and render. That is why the live view reads MQTT directly over WebSocket. Every path through Grafana adds a database poll or a fixed flush timer, which costs 100 ms to 1 s. LTE spikes cause gaps in the live view only; backfill restores them.
 
@@ -105,7 +102,7 @@ Dashed parts are planned. Also planned: backfill of log chunks from the kart, an
 analytics/
 ├── schema/          # Source of truth: signal catalog + protobuf definitions
 │   ├── signals.yaml # name, ECU, unit, scale, rate, limits
-│   ├── proto/       # telemetry.proto, timing.proto, commands.proto (placeholder until driver sign-in)
+│   ├── proto/       # telemetry.proto, timing.proto, commands.proto (driver sign-in)
 │   └── buf.yaml     # lint + breaking-change checks
 ├── docs/adr/        # architecture decisions
 ├── crates/          # Rust workspace (server crates carry their own Dockerfile)
@@ -120,7 +117,8 @@ analytics/
 │   ├── lap-timing/        # (planned) GPS geofence → lap_crossings
 │   └── kart-sim/          # fake kart: publishes over MQTT, or plays the ECUs over Sero
 ├── web/
-│   └── portal/      # web portal (Next.js): live view, sign-in, users, roles, audit log so far (ADR-0005)
+│   └── portal/      # web portal (Next.js): live view, sign-in, users, roles, keys, drives, audit log so far;
+│                    # src/worker: signs drivers in on the karts (ADR-0005)
 ├── maps/            # offline map packs for the headunit: areas.yaml → PMTiles on the `maps` GitHub release
 ├── db/migrations/   # TimescaleDB schema, hypertables, continuous aggregates
 ├── grafana/
@@ -229,9 +227,20 @@ bun run dev                               # http://localhost:3100
 bun run make-admin ada@lab.example        # after ada has signed in once
 ```
 
+**Signing in on the kart** needs the kart's real path instead of the demo, and the worker. The simulator stands still for 30 s after every three laps, because drivers only change at standstill:
+
+```bash
+SIM_PIT_STOP_S=30 docker compose -f deploy/compose/compose.yml -f deploy/compose/compose.dev.yml --profile portal --profile sero up -d --build
+bun run worker                            # in web/portal, next to `bun run dev`
+
+# A tap, without a key reader. The first one gives a link code (driver.link in the status).
+curl -H 'content-type: application/json' -d '{"uid":"04A1B2C3D4E5F6"}' 127.0.0.1:7411/v1/driver/simulated-key
+curl -s 127.0.0.1:7411/v1/status | jq .driver
+```
+
 The development broker accepts everyone, so the live view needs no broker login here: leave `ENROLL_URL` unset. `bun run gen` (also run by `dev` and `build`) generates `src/gen/` from `schema/proto` and `schema/signals.yaml`. Generated files are not committed.
 
-Change tables in `src/server/db/schema.ts`, then `bun run db:generate` writes the migration to commit. `lint`, `format:check`, `typecheck` and `test` work as usual; `bun run test:e2e` signs in through the real Keycloak and needs the setup above, with the fake kart as the only one. It ends one user's live view by deactivating them only when `ENROLL_URL` is set.
+Change tables in `src/server/db/schema.ts`, then `bun run db:generate` writes the migration to commit. `lint`, `format:check`, `typecheck` and `test` work as usual; `bun run test:e2e` signs in through the real Keycloak and needs the setup above, with the fake kart as the only one. `e2e/keys.spec.ts` needs the setup for signing in on the kart instead (`bun run test:e2e keys`; the others: `bun run test:e2e live portal`). It ends one user's live view by deactivating them only when `ENROLL_URL` is set.
 
 > Exact commands will be updated as each component lands.
 
@@ -246,7 +255,7 @@ The vehicle-data gateway on the Pi. It subscribes to the zone controllers' Sero 
 - **Configuration.** Built-in defaults, then `/etc/kart-agent/agent.toml` (optional, see `crates/kart-agent/dist/agent.toml.example`), then what the headunit's Telemetry page set (`/var/lib/kart-agent/config.override.json`). `live.enabled` switches the uplink only; local logging is always on.
 - **Uplink and enrollment** ([ADR-0004](docs/adr/0004-device-access-to-the-broker.md)). In production the broker URL is `wss://<DEVICE_HOST>/mqtt` through the lab's border Nginx, which needs a client certificate; the agent also logs in to the broker as the kart's own user. Both come from enrollment: *Enroll* on the Telemetry page (admin mode) generates a key on the Pi, sends a signing request to `https://<DEVICE_HOST>/enroll/` (or `[enroll] url`) and shows the returned code until an admin approves it with `kart-enroll approve <CODE>` on the VM (see `deploy/vm/README.md`). Certificate, key and login land in `/var/lib/kart-agent/identity/`; from then on the certificate's ID replaces `kart_id`. A pending request survives restarts. The status reports the enrollment and, under `live.error`, why the uplink is not connected (not enrolled, certificate refused, login refused, clock not set). `mqtt://` still works for development and in the lab; `ws://` for tests.
 - **GPS.** A u-blox 6 receiver on USB (Navilock NL-602U), found at `/dev/serial/by-id/usb-u-blox*` or the path in `[gps] device`. On every open the agent configures the receiver's RAM (nothing is saved to it): `rate_hz` solutions per second (default 5, the u-blox 6 maximum), the automotive dynamic model, and only RMC, GGA and GSA sentences. Each solution becomes `gps.fix` and `gps.satellites`, plus position, speed, altitude and HDOP when there is a fix (`gps.heading` only above 3 km/h). All samples of one solution share a timestamp: the Pi's receive time, like Sero samples; GPS time is not used for the clock yet. Unplugging is fine: the agent waits and reopens. The systemd unit allows USB serial ports (`DeviceAllow=char-ttyACM`, group `dialout`). On a dev machine: `cargo run -p kart-agent -- --config crates/kart-agent/dev/agent.gps.toml` (see the file for the directories).
-- **Key reader.** A PN532 NFC module (V3) on the Pi's SPI bus reads the drivers' RFID keys. It is the first step towards signing in on the kart ([ADR-0003](docs/adr/0003-driver-profiles-and-remote-limits.md)); for now a tap is shown on the headunit and logged, nothing more.
+- **Key reader.** A PN532 NFC module (V3) on the Pi's SPI bus reads the drivers' RFID keys. A tap signs its owner in or out, see *Driver*.
   - *Setup on the Pi.* Switch SPI on once with `sudo raspi-config nonint do_spi 0` and reboot. Set the module's switches to SPI (1 off, 2 on; compare with the table printed on the board). Keep the wires short:
 
     | PN532 | Pi header pin |
@@ -259,8 +268,9 @@ The vehicle-data gateway on the Pi. It subscribes to the zone controllers' Sero 
     | SS | 24 (GPIO8, CE0) |
 
   - *Keys.* Only the factory-set identifier of ISO 14443A keys (e.g. NTAG215) is read; nothing is written to them. Phones and cards that make up a new identifier on every read are reported as not usable. Holding a key counts as one tap until it has been away for about 0.6 s.
-  - *Privacy.* Whoever knows an identifier can copy the key. The full one is only in `GET /v1/status` (`nfc.last_key.uid`), which the headunit shows on the Telemetry page in admin mode; the journal and the session log have its last four digits.
+  - *Privacy.* Whoever knows an identifier can copy the key. The full one is only in `GET /v1/status` (`nfc.last_key.uid`), which the headunit shows on the Telemetry page in admin mode; the journal and the session log have its last four digits. While someone is signed in, `driver.json` in the runtime directory (in memory, readable by the agent only) has it too, so that the same key still signs out after a restart of the agent.
   - *Troubleshooting.* The Telemetry page says `SPI is off` without `/dev/spidev0.0` and `Not answering` when the module does not respond (wiring, switches); details in the status and the journal. `[nfc] enabled = false` or the switch in the Telemetry settings turns the reader off on a kart without one. The unit allows SPI with `DeviceAllow=char-spi` and the group `spi`.
+- **Driver** ([ADR-0003](docs/adr/0003-driver-profiles-and-remote-limits.md)). The agent owns who is signed in. A tap asks the portal's worker over MQTT, and the driver is signed in once their profile has arrived; without a connection the kart stays with a guest. A tap with the same key, `DELETE /v1/driver` (the headunit's button) or 10 minutes at standstill signs out, and so does a reboot, but not a restart of the agent. Drivers only change at standstill (motor speed, else GPS speed). `status.driver` has the driver, the link code of an unknown key and the last notice for the headunit; a `driver` event on the stream says that it changed.
 - **Local API** (loopback only): `GET /v1/status`, `GET /v1/health`, `GET`/`PUT /v1/config` (JSON merge patch), `GET`/`POST`/`DELETE /v1/enroll` on `127.0.0.1:7411`. The headunit polls it for the cloud icon in its header bar (red: not recording) and the Telemetry page (Settings → Telemetry, or tap the icon). Anyone can switch the uplink; kart id, broker, car network interface, the GPS (on/off, device) and the key reader (on/off) need admin mode, the other settings only the TOML. `tests/fixtures/status.json` is the contract both sides test against. `GET /v1/stream` streams the live samples to the headunit as Server-Sent Events (snapshot on connect, then every sample as it arrives, JSON by catalog name; `curl -N 127.0.0.1:7411/v1/stream`), and a `key` event for each tap at the key reader, without the key's identifier. The headunit takes only the signals no zone controller measures (today `gps.*`) and keeps its own Sero client for the rest, see [ADR-0002](docs/adr/0002-kart-agent-as-headunit-data-source.md); `tests/fixtures/stream.sse` is that contract.
 - **Sessions.** One session per power cycle of the Pi (kernel boot id). Agent restarts and updates continue the session and its `seq`.
 - **Log.** `/var/lib/kart-agent/log/<session>/seg-<first_seq>-<utc>.mcap`: the same `Batch` bytes as published, plus the schema, session metadata, `signals.yaml` and agent events. Chunks are synced every second; an unfinished `.mcap.active` file after a power cut is readable up to the last sync (`mcap recover`). The oldest segments are deleted above 4 GiB or below 1 GiB free.
@@ -282,7 +292,9 @@ The ECU firmware accepts 4 subscribers per event.
 Subscribes to live and backfill topics and writes to TimescaleDB. Inserts are idempotent on `(session_id, seq)`, so live data and backfill can overlap safely and gaps fill in automatically. Lap crossings from `kart/+/laps` go to `lap_crossings`, idempotent on `crossing_id`.
 
 ### Portal (in progress)
-**So far:** sign-in with the lab SSO, users and roles, deactivating users, audit log, and the live view (next section). The rest of this section is planned.
+**So far:** sign-in with the lab SSO, users and roles, deactivating users, audit log, the live view (next section), linking keys, signing in on the kart, and the list of drives with their laps. Limits, stats and the accident log are planned.
+
+It runs as two processes from one image. The **web app** serves the pages and writes to the database. The **worker** (`src/worker`, `node worker.mjs`) holds the connection to the broker: it answers sign-ins and keeps each kart's current driver as a retained profile. The web app wakes it with Postgres `NOTIFY`, and it publishes everything again after a restart or a lost connection, so neither side depends on the other running.
 
 One web app behind the lab SSO for accounts, keys, limits, the live view, stats, the accident log and administration ([ADR-0005](docs/adr/0005-portal.md)). It is the only path for changing remotely what a kart is allowed to do. Admins change **driver profiles** (for example the maximum speed), not individual kart parameters: the kart a driver is signed into receives the new limits live and ramps to them, up or down, so the kart never brakes or gains power suddenly. Every request is authenticated (lab SSO), authorized from the roles in our own database, logged (who, which driver, old/new values, when), published to the kart, and only reported as applied after the kart's acknowledgment.
 
@@ -292,7 +304,7 @@ One web app behind the lab SSO for accounts, keys, limits, the live view, stats,
 - Details: [ADR-0003](docs/adr/0003-driver-profiles-and-remote-limits.md).
 
 ### `enroll`
-Device enrollment ([ADR-0004](docs/adr/0004-device-access-to-the-broker.md)). Holds the device CA, takes certificate signing requests from karts and timing devices behind the border Nginx (`/enroll/v1/requests`, lab network and VPN only for now), and answers each with a code the device shows. An admin approves by that code (`sudo kart-enroll approve <CODE>` on the VM); the service then creates the device's broker user and role in Mosquitto's dynamic security plugin (pinned to the device's client ID, only its own `kart/<id>/` topics) and signs a one-year client certificate for the approved ID. On every start it also keeps the internal broker users (`ingest`) and the roles in sync with this version. `kart-enroll disable <ID>` blocks a device at once.
+Device enrollment ([ADR-0004](docs/adr/0004-device-access-to-the-broker.md)). Holds the device CA, takes certificate signing requests from karts and timing devices behind the border Nginx (`/enroll/v1/requests`, lab network and VPN only for now), and answers each with a code the device shows. An admin approves by that code (`sudo kart-enroll approve <CODE>` on the VM); the service then creates the device's broker user and role in Mosquitto's dynamic security plugin (pinned to the device's client ID, only its own `kart/<id>/` topics) and signs a one-year client certificate for the approved ID. On every start it also keeps the internal broker users (`ingest`, `portal-worker`) and the roles in sync with this version. `kart-enroll disable <ID>` blocks a device at once.
 
 It also hands out the **broker logins of the portal's live view** ([ADR-0005](docs/adr/0005-portal.md)): one per open page, read-only (`live`, `status`, `laps`), pinned to its own client ID, and valid for 5 min unless the page renews it. The portal asks for them on `:8084` inside the compose network with the secret `PORTAL_ENROLL_SECRET`; without that secret, this API is off. The logins are only known in memory: after a restart, `enroll` removes the old ones, and open pages get a new one within about a second.
 
@@ -344,7 +356,7 @@ Historical dashboards, track maps (Geomap) and speed-vs-distance overlays (XY ch
 
 ---
 
-## MQTT topics (draft)
+## MQTT topics
 
 | Topic | Direction | QoS | Content |
 |---|---|---|---|
@@ -353,11 +365,11 @@ Historical dashboards, track maps (Geomap) and speed-vs-distance overlays (XY ch
 | `kart/{id}/alerts` | kart → cloud | 1 | threshold violations |
 | `kart/{id}/status` | kart → cloud | 1, retained | online/offline (last will), agent + schema version |
 | `kart/{id}/laps` | timing device → cloud | 1 | lap crossings of the light barrier (`timing.proto`) |
-| `kart/{id}/cmd` | cloud → kart | 1 | parameter change requests |
-| `kart/{id}/cmd/ack` | kart → cloud | 1 | accepted / rejected + reason |
-| `kart/{id}/driver` | kart → cloud | 1 | driver sign-in request, sign-out |
-| `kart/{id}/driver/result` | cloud → kart | 1 | why a sign-in failed, with the link code for an unknown key |
-| `kart/{id}/profile` | cloud → kart | 1, retained | signed-in driver's effective profile (limits, roles, name and picture) |
+| `kart/{id}/cmd` | cloud → kart | 1 | planned: changes such as the temporary guest limit |
+| `kart/{id}/cmd/ack` | kart → cloud | 1 | the kart has applied a profile, with the time |
+| `kart/{id}/driver` | kart → cloud | 1 | driver sign-in request, sign-out with its reason (`commands.proto`, like the next two) |
+| `kart/{id}/driver/result` | cloud → kart | 1 | why a sign-in failed, with the link code for an unknown key; that a key was linked |
+| `kart/{id}/profile` | cloud → kart | 1, retained | signed-in driver's profile (name and roles; limits and picture later) |
 
 Only the portal's worker may publish to `cmd`, `driver/result` and `profile`. Karts and timing devices connect over `wss://` through the lab's border Nginx, which only lets clients with a certificate from our device CA through. Each device then logs in to the broker as its own user, and the ACLs check that user, so a kart can only use its own topics ([ADR-0004](docs/adr/0004-device-access-to-the-broker.md)). The timing device may only publish to `laps`. Browser clients (the portal's live view) connect through the WebSocket listener and may only subscribe to `live`, `status` and `laps`.
 
@@ -381,7 +393,7 @@ Pre-release tags (`analytics-v1.2.0-rc.1`) are published but only deployed when 
 - **CI uses path filters.** A change in `schema/` rebuilds and tests everything; other changes only rebuild what they touch.
 - **Dashboards, Grafana config and DB schema are code.** No changes made only in a UI.
 - **No secrets in Git.** Server secrets live in an untracked `.env` on the host (only `.env.example` is committed). Device private keys, broker passwords and the device CA key never enter the repo.
-- **Safety-relevant code needs a second reviewer.** [`CODEOWNERS`](../.github/CODEOWNERS) requests one for `commands.proto`, `kart-agent` and `enroll`; the portal's worker joins them once it exists.
+- **Safety-relevant code needs a second reviewer.** [`CODEOWNERS`](../.github/CODEOWNERS) requests one for `commands.proto`, `kart-agent`, `enroll` and the portal's worker.
 
 ---
 

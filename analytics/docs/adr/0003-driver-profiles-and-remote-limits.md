@@ -1,11 +1,13 @@
 # ADR-0003: Driver profiles and remote vehicle limits
 
 ## Status
-Accepted. The MQTT messages are still a draft.
+Accepted. Signing in, linking keys and attributing drives are built; the messages for limits and approvals are still a
+draft.
 
 ## Date
 2026-11-25, rewritten 2026-12-18 (sign-in by RFID key, linking keys, roles, profile contents, online portal), updated
-2026-12-22 (temporary guest limit, permission prompts on the headunit, who sees what, portal first)
+2026-12-22 (temporary guest limit, permission prompts on the headunit, who sees what, portal first) and 2026-12-23
+(messages for signing in)
 
 ## Context
 The pit crew wants to adapt a kart to its driver from the pit lane: lower the speed limit for an inexperienced driver,
@@ -72,10 +74,10 @@ The guest limit has a default, and it can be raised or lowered for whoever is dr
 - **Automatic sign-out to `GUEST`:** when the kart is switched off, when the whole Pi restarts, and after 10 minutes at
   standstill. This way a forgotten sign-out does not count the next person's drive for the wrong driver.
   After a power cut the server may still have the old driver's retained profile, so the kart always boots as `GUEST`
-  and ignores it. Once connected after boot, the kart publishes a sign-out on `kart/{id}/driver`, and the server
-  clears the retained profile, so the server no longer counts the old driver as signed in on that kart.
+  and ignores it. It answers the retained profile with a sign-out on `kart/{id}/driver`, and the server replaces the
+  profile, so the server no longer counts the old driver as signed in on that kart.
 - **A driver is signed in on one kart at most.** A sign-in on another kart signs them out of the first one:
-  the server publishes an empty profile there, and that kart drops to `GUEST` with the limit ramping down.
+  the server publishes a profile without a driver there, and that kart drops to `GUEST` with the limit ramping down.
 - **A restart of only the headunit app or kart-agent keeps the driver signed in**, so a crash or an update does not
   change the limits or the attribution in the middle of a drive. kart-agent therefore has to keep the active driver
   across its own restart, but not across a reboot.
@@ -207,17 +209,33 @@ While the kart is moving, the effective limit never jumps:
   ([ADR-0005](0005-portal.md); earlier versions called this `command-api`). Every change is audited (who,
   which driver, old/new values, when), as planned for parameter writes.
 
-### MQTT (draft)
+### MQTT
 | Topic | Direction | QoS | Content |
 |---|---|---|---|
-| `kart/{id}/driver` | kart → cloud | 1 | sign-in request with the key's identifier, sign-out, request to approve an action, change of the guest limit; with timestamp |
-| `kart/{id}/driver/result` | cloud → kart | 1 | answer to a sign-in that fails (unknown key with its link code, or deactivated user) or to a request to approve an action |
-| `kart/{id}/cmd` | cloud → kart | 1, expires | temporary guest limit set in the portal |
-| `kart/{id}/profile` | cloud → kart | 1, retained | the signed-in driver's effective profile (limits, roles, name and picture to show); empty when nobody is signed in |
+| `kart/{id}/driver` | kart → cloud | 1 | sign-in request with the key's identifier, sign-out with its time and reason; later also requests to approve an action and changes of the guest limit |
+| `kart/{id}/driver/result` | cloud → kart | 1 | answer to a sign-in that fails (unknown key with its link code, or deactivated user), and that a key was linked; later also to a request to approve an action |
+| `kart/{id}/cmd` | cloud → kart | 1, expires | planned: temporary guest limit set in the portal |
+| `kart/{id}/profile` | cloud → kart | 1, retained | the signed-in driver's effective profile (roles and name, later limits and picture); without a driver when that sign-in has ended |
 
 The kart acknowledges each applied profile and guest limit on `kart/{id}/cmd/ack`. The portal reports a change as
 applied only after the ack. Only its worker may publish to `profile`, `driver/result` and `cmd`. The messages are
 defined in `commands.proto` (second reviewer required).
+
+**Messages state what is true, so any of them may be lost or repeated.** The link drops often, and either side can
+restart at any time. Counting on every message to arrive exactly once would leave a driver signed in on one side only.
+
+- The kart gives every sign-in its own ID, and all messages about it carry that ID. A repeated or late message is
+  recognised by it.
+- The kart acknowledges a profile with the time the sign-in became active. The drive starts at that time.
+- **The kart has the last word on whether a sign-in is active.** Whenever it receives a profile for a sign-in that is
+  not active, it answers with a sign-out, with the real time and reason if it still knows them. This covers a sign-out
+  without a connection, a lost message and a reboot with one rule.
+- The worker publishes the profiles of all open sign-ins again when it starts or reconnects. Together with the rule
+  above, both sides agree again without any special handling.
+- **Switching drivers takes effect when the new profile arrives**, not at the tap. If it never arrives, the old driver
+  stays signed in. The first kart of a driver who signs in on a second one is released once the second one has
+  acknowledged.
+- After a power cut nobody knows when the driver left. The drive then ends at the last sign of life the kart sent.
 
 ### Phases
 1. **The portal** ([ADR-0005](0005-portal.md)): lab SSO, users and roles, live view. Linking keys

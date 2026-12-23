@@ -10,7 +10,7 @@ import { registerUpdaterListeners } from "./updater/updater-listeners";
 import { registerNetworkGateListeners, waitForCarNetwork } from "./network-gate";
 import { CH } from "@/ipc/channels";
 import { registerAdminListeners } from "@/main/admin";
-import { registerKartAgentListeners } from "@/main/kart-agent";
+import { pollNow, registerKartAgentListeners } from "@/main/kart-agent";
 import { registerSignalIpc } from "@/main/signal-ipc";
 import { startSeroAdapter } from "@/main/adapters/sero";
 import { startAgentStream } from "@/main/adapters/kart-agent";
@@ -36,8 +36,11 @@ export default function registerListeners(mainWindow: BrowserWindow) {
     // Loopback: kart-agent's stream does not need the car network. With HEADUNIT_MOCK the mock kart sends
     // the agent's signals (GPS) itself, so every signal keeps one writer.
     if (!process.env.HEADUNIT_MOCK) {
-        startAgentStream((tap) => {
-            if (!mainWindow.isDestroyed()) mainWindow.webContents.send(CH.agent.keyTap, tap);
+        startAgentStream({
+            onKeyTap: (tap) => {
+                if (!mainWindow.isDestroyed()) mainWindow.webContents.send(CH.agent.keyTap, tap);
+            },
+            onDriver: () => void pollNow(),
         });
     }
 

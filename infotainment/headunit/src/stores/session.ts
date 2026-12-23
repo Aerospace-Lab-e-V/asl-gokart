@@ -12,6 +12,8 @@ interface SessionState {
     driveStyle: DriveStyleId;
     /** The drive style picker is shown; opened from the navbar, shown by the Drive page. */
     driveStylePickerOpen: boolean;
+    /** Code of the "link this key" dialog that was closed; the next tap shows it again. */
+    dismissedLinkCode: string | null;
 }
 
 /** UI state of this run. Lost on restart. */
@@ -21,9 +23,11 @@ export const useSession = create<SessionState>(() => ({
     flowStateOverride: null,
     driveStyle: "classic",
     driveStylePickerOpen: false,
+    dismissedLinkCode: null,
 }));
 
 export const setShowParticleEffects = (showParticleEffects: boolean) => useSession.setState({ showParticleEffects });
 export const setFlowStateOverride = (flowStateOverride: FlowState | null) => useSession.setState({ flowStateOverride });
 export const setDriveStyle = (driveStyle: DriveStyleId) => useSession.setState({ driveStyle });
+export const setDismissedLinkCode = (dismissedLinkCode: string | null) => useSession.setState({ dismissedLinkCode });
 export const setDriveStylePickerOpen = (driveStylePickerOpen: boolean) => useSession.setState({ driveStylePickerOpen });

@@ -7,8 +7,9 @@
 use std::collections::BTreeMap;
 
 use kart_agent::status::{
-    AgentStatus, ClockStatus, EnrollmentStatus, EventStatus, GpsStatus, KeyStatus, LiveStatus,
-    LogStatus, NfcStatus, SeroStatus, ServiceStatus, SessionStatus, Status,
+    AgentStatus, ClockStatus, DriverInfo, DriverNotice, DriverStatus, EnrollmentStatus,
+    EventStatus, GpsStatus, KeyStatus, LinkStatus, LiveStatus, LogStatus, NfcStatus, SeroStatus,
+    ServiceStatus, SessionStatus, Status,
 };
 
 fn sample() -> Status {
@@ -94,6 +95,25 @@ fn sample() -> Status {
                 uid: Some("04A1B2C3D4E5F6".into()),
                 usable: true,
                 t_us: 1_792_400_000_700_000,
+            }),
+        },
+        driver: DriverStatus {
+            state: "signed_in".into(),
+            driver: Some(DriverInfo {
+                user_id: "u-1".into(),
+                name: "Ada Example".into(),
+                roles: vec!["DRIVER".into(), "ENGINEER".into()],
+            }),
+            since_us: Some(1_792_400_000_000_000),
+            link: Some(LinkStatus {
+                code: "7KMP-Q2XW".into(),
+                url: "https://portal.example/link/7KMP-Q2XW".into(),
+                expires_at_s: 1_792_400_600,
+            }),
+            notice: Some(DriverNotice {
+                kind: "signed_in".into(),
+                name: Some("Ada Example".into()),
+                t_us: 1_792_400_000_000_000,
             }),
         },
         live: LiveStatus {

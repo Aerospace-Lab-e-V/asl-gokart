@@ -20,6 +20,7 @@ use futures_util::StreamExt;
 use kart_agent::{
     api::{self, ApiState, Control},
     config::{self, Sources},
+    driver,
     identity::Enrollment,
     status::Shared,
     stream::{KeyTap, Tap},
@@ -54,6 +55,15 @@ fn setup_stream(
     let (stop, stopped) = watch::channel(false);
     Shared::beat(&shared.pipeline_heartbeat_ms);
     Shared::beat(&shared.log_heartbeat_ms);
+    // Stands in for the driver task: the kart moves, so it refuses to sign out.
+    let (driver, mut inputs) = mpsc::channel(4);
+    tokio::spawn(async move {
+        while let Some(input) = inputs.recv().await {
+            if let driver::Input::SignOut(reply) = input {
+                let _ = reply.send(Err(driver::SignOutError::Moving));
+            }
+        }
+    });
     let state = Arc::new(ApiState {
         shared: shared.clone(),
         config: Mutex::new(config::load(&sources).unwrap()),
@@ -63,6 +73,8 @@ fn setup_stream(
         tap: tap.clone(),
         stop: stopped,
         enrollment: Enrollment::open(&dir.join("state"), shared.clone(), None).unwrap(),
+        driver,
+        simulated_keys: false,
     });
     (api::router(state), rx, tap, stop)
 }
@@ -113,6 +125,22 @@ async fn rejects_foreign_hosts() {
         call(&app, "GET", "localhost:7411", None).await.0,
         StatusCode::OK
     );
+}
+
+#[tokio::test]
+async fn signing_out_while_driving_is_refused_with_a_reason() {
+    let (app, _) = setup("sign-out");
+    let (status, body) = call_at(&app, "DELETE", "/v1/driver", HOST, None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"], "stop the kart first");
+}
+
+#[tokio::test]
+async fn keys_cannot_be_simulated_on_a_kart() {
+    let (app, _) = setup("simulated-key");
+    let body = Some(json!({ "uid": "04789B0A927280" }));
+    let (status, _) = call_at(&app, "POST", "/v1/driver/simulated-key", HOST, body).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -194,13 +222,15 @@ async fn stream_fixture() {
     assert_eq!(res.status(), StatusCode::OK);
     assert_eq!(res.headers()[header::CONTENT_TYPE], "text/event-stream");
     let mut stream = res.into_body().into_data_stream();
-    // The snapshot's two timestamps, then a key tapped while connected.
+    // The snapshot's two timestamps, then a key tapped while connected and its sign-in.
     let mut body = next_event(&mut stream).await.unwrap();
     body += &next_event(&mut stream).await.unwrap();
     tap.key(KeyTap {
         t_us: 1_792_400_001_500_000,
         usable: true,
     });
+    body += &next_event(&mut stream).await.unwrap();
+    tap.driver_changed();
     body += &next_event(&mut stream).await.unwrap();
     stop.send(true).unwrap();
     assert_eq!(next_event(&mut stream).await, None);

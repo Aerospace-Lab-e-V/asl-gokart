@@ -24,6 +24,7 @@ import {
   Unlock,
   Zap,
 } from "lucide-react";
+import { DriverSection } from "@/components/driver/driver-section";
 import { UplinkSwitch } from "@/components/telemetry/uplink-switch";
 import { uplink } from "@/services/kart-agent/health";
 import {
@@ -102,8 +103,10 @@ const SettingsPage = () => {
       <HeaderBar />
 
       <div className="flex-1 overflow-y-auto px-8">
-        {/* TODO(firmware): zc_throttle WebSocket path removed; re-add the Driver section with the
-            "Max speed" slider when settings move to Sero. Drive mode: see DriveModeRow. */}
+        {/* TODO(firmware): zc_throttle WebSocket path removed; re-add the "Max speed" slider to the Driver
+            section when settings move to Sero. Drive mode: see DriveModeRow. */}
+
+        <DriverSection />
 
         <SettingsSection title="System">
           {/* Telemetry (kart-agent): the row opens the details, the switch is the live uplink */}

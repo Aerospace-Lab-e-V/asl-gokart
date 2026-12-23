@@ -7,3 +7,6 @@ data: {"t_us":1792400001000000,"samples":{"gps.altitude":412.5,"gps.fix":3.0,"gp
 event: key
 data: {"t_us":1792400001500000,"usable":true}
 
+event: driver
+data: {}
+
