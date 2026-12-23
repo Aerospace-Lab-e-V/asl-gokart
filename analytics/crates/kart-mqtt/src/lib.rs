@@ -5,6 +5,8 @@
 //!   last will and on a clean shutdown
 //! - `kart/{id}/live`: encoded [`telemetry_schema::v1::Batch`]es at QoS 0, dropped
 //!   rather than queued while the link is down
+//! - other topics: [`Link::publish`] at QoS 1, and [`LinkOptions::subscribe`] with
+//!   [`LinkOptions::incoming`] (driver sign-in, `commands.proto`)
 //!
 //! Transports: `mqtt://` (dev, lab) and `wss://` through the border Nginx with a client
 //! certificate and the device's broker login (ADR-0004); `ws://` for local tests.
@@ -18,13 +20,13 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use prost::Message;
+use prost::Message as _;
 use rumqttc::{
     AsyncClient, Event, LastWill, MqttOptions, NetworkOptions, Outgoing, Packet, QoS,
     TlsConfiguration, Transport,
 };
 use telemetry_schema::v1::Status;
-use tokio::task::JoinHandle;
+use tokio::{sync::mpsc, task::JoinHandle};
 use tracing::{info, warn};
 
 pub mod tls;
@@ -43,6 +45,12 @@ pub struct LinkOptions {
     pub credentials: Option<(String, String)>,
     /// Required for `wss://`: server roots and the client certificate, see [`tls`].
     pub tls: Option<Arc<rustls::ClientConfig>>,
+    /// Topics to subscribe to at QoS 1 on every (re)connect. The broker then sends their
+    /// retained messages again.
+    pub subscribe: Vec<String>,
+    /// Where messages on those topics go. Dropped when it is full, so that a slow receiver
+    /// cannot stall the connection.
+    pub incoming: Option<mpsc::Sender<Message>>,
 }
 
 impl LinkOptions {
@@ -62,8 +70,17 @@ impl LinkOptions {
             keep_alive: Duration::from_secs(5),
             credentials: None,
             tls: None,
+            subscribe: Vec::new(),
+            incoming: None,
         }
     }
+}
+
+/// A message on a subscribed topic.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    pub topic: String,
+    pub payload: Vec<u8>,
 }
 
 #[derive(Debug, Default)]
@@ -115,6 +132,11 @@ impl Link {
         let offline = status(false, &opts.agent_version, &opts.session_id);
 
         let mut mqtt = mqtt_options(&opts)?;
+        let LinkOptions {
+            subscribe,
+            incoming,
+            ..
+        } = opts.clone();
         mqtt.set_keep_alive(opts.keep_alive);
         mqtt.set_last_will(LastWill::new(
             &status_topic,
@@ -148,6 +170,20 @@ impl Link {
                                 true,
                                 online.clone(),
                             );
+                            for topic in &subscribe {
+                                let _ = client.try_subscribe(topic, QoS::AtLeastOnce);
+                            }
+                        }
+                        Ok(Event::Incoming(Packet::Publish(p))) => {
+                            let message = Message {
+                                topic: p.topic,
+                                payload: p.payload.to_vec(),
+                            };
+                            if let Some(tx) = &incoming
+                                && let Err(e) = tx.try_send(message)
+                            {
+                                warn!("dropping a message from the broker: {e}");
+                            }
                         }
                         Ok(Event::Outgoing(Outgoing::Disconnect)) => break,
                         Ok(_) => {}
@@ -190,6 +226,16 @@ impl Link {
         };
         counter.fetch_add(1, Ordering::Relaxed);
         sent
+    }
+
+    /// Publishes at QoS 1, not retained. `false` if the link is down: nothing is queued for
+    /// later, but once accepted the message is sent again until the broker has it.
+    pub fn publish(&self, topic: &str, payload: Vec<u8>) -> bool {
+        self.counters.connected.load(Ordering::Relaxed)
+            && self
+                .client
+                .try_publish(topic, QoS::AtLeastOnce, false, payload)
+                .is_ok()
     }
 
     pub fn stats(&self) -> Stats {

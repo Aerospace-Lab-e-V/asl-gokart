@@ -2,6 +2,7 @@
 //!
 //! - [`v1`]: protobuf messages from `schema/proto/telemetry.proto`
 //! - [`timing`]: lap crossings from trackside timing devices, `schema/proto/timing.proto`
+//! - [`commands`]: driver sign-in between kart and portal, `schema/proto/commands.proto`
 //! - [`signals`]: the signal catalog from `schema/signals.yaml`, [`ids`]: its ids as constants
 //! - topic helpers for the MQTT layout described in the analytics README
 
@@ -16,6 +17,12 @@ pub mod v1 {
 pub mod timing {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/kart.timing.v1.rs"));
+    }
+}
+
+pub mod commands {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/kart.commands.v1.rs"));
     }
 }
 
@@ -83,6 +90,26 @@ pub fn status_topic(kart_id: &str) -> String {
 /// Lap crossings from a trackside timing device, see `timing.proto`.
 pub fn laps_topic(kart_id: &str) -> String {
     format!("kart/{kart_id}/laps")
+}
+
+/// Sign-in and sign-out, kart to cloud, see `commands.proto`.
+pub fn driver_topic(kart_id: &str) -> String {
+    format!("kart/{kart_id}/driver")
+}
+
+/// Answers to a sign-in that did not sign anyone in, cloud to kart.
+pub fn driver_result_topic(kart_id: &str) -> String {
+    format!("kart/{kart_id}/driver/result")
+}
+
+/// The signed-in driver, cloud to kart, retained.
+pub fn profile_topic(kart_id: &str) -> String {
+    format!("kart/{kart_id}/profile")
+}
+
+/// Applied profiles, kart to cloud.
+pub fn ack_topic(kart_id: &str) -> String {
+    format!("kart/{kart_id}/cmd/ack")
 }
 
 /// Extracts `{id}` from `kart/{id}/...`.

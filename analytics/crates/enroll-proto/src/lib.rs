@@ -24,7 +24,7 @@ pub const RESERVED_USERS: &[&str] = &[
     "ingest",
     // Until the portal replaced it; enroll deletes this user on every start.
     "pit-wall",
-    "command-api",
+    "portal-worker",
     "enroll",
     "dynsec-admin",
 ];

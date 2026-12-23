@@ -45,7 +45,12 @@ pub struct App {
 pub struct InternalUsers {
     pub ingest_password: Option<String>,
     pub ingest_client_id: String,
+    pub worker_password: Option<String>,
 }
+
+/// Broker user, client ID and role of the portal's worker (ADR-0005), the only one that may
+/// publish to karts.
+pub const WORKER: &str = "portal-worker";
 
 /// Broker user and role of the pit wall app, which the portal replaced (ADR-0005). Its password
 /// was readable by everyone who could open the page, so it must not stay behind.
@@ -66,7 +71,7 @@ pub fn kart_acls(kart_id: &str) -> Vec<Acl> {
         .map(|s| Acl::allow("publishClientSend", t(s)))
         .collect();
     acls.extend(
-        ["cmd", "profile"]
+        ["cmd", "profile", "driver/result", "laps"]
             .iter()
             .map(|s| Acl::allow("subscribePattern", t(s))),
     );
@@ -79,6 +84,16 @@ fn timing_acls() -> Vec<Acl> {
         Acl::allow("subscribePattern", "kart/+/live"),
         Acl::allow("subscribePattern", "kart/+/status"),
     ]
+}
+
+fn worker_acls() -> Vec<Acl> {
+    let mut acls = subscriber_acls(&["driver", "cmd/ack"]);
+    acls.extend(
+        ["driver/result", "profile"]
+            .iter()
+            .map(|s| Acl::allow("publishClientSend", format!("kart/+/{s}"))),
+    );
+    acls
 }
 
 fn subscriber_acls(suffixes: &[&str]) -> Vec<Acl> {
@@ -99,6 +114,17 @@ pub async fn bootstrap(d: &Dynsec, users: &InternalUsers, browsers: &Browsers) -
     .await?;
     d.ensure_role(BROWSER_ROLE, &subscriber_acls(&["live", "status", "laps"]))
         .await?;
+    d.ensure_role(WORKER, &worker_acls()).await?;
+    if let Some(pw) = &users.worker_password {
+        d.ensure_client(
+            WORKER,
+            pw,
+            Some(WORKER),
+            &[WORKER],
+            "internal: portal worker",
+        )
+        .await?;
+    }
     if let Some(pw) = &users.ingest_password {
         d.ensure_client(
             "ingest",
@@ -428,5 +454,35 @@ pub async fn bootstrap_until_done(d: &Dynsec, users: &InternalUsers, browsers: &
                 delay = (delay * 2).min(Duration::from_secs(30));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn topics(acls: &[Acl], acltype: &str) -> Vec<String> {
+        acls.iter()
+            .filter(|a| a.acltype == acltype && a.allow)
+            .map(|a| a.topic.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_kart_stays_under_its_own_topics_and_cannot_sign_itself_in() {
+        let acls = kart_acls("kart-01");
+        assert!(acls.iter().all(|a| a.topic.starts_with("kart/kart-01/")));
+        let publish = topics(&acls, "publishClientSend");
+        for only_worker in ["profile", "driver/result", "cmd"] {
+            assert!(!publish.contains(&format!("kart/kart-01/{only_worker}")));
+        }
+        assert!(topics(&acls, "subscribePattern").contains(&"kart/kart-01/driver/result".into()));
+    }
+
+    #[test]
+    fn only_the_worker_reads_sign_ins() {
+        // They carry key identifiers, which are enough to copy a key.
+        assert!(topics(&worker_acls(), "subscribePattern").contains(&"kart/+/driver".into()));
+        assert!(!timing_acls().iter().any(|a| a.topic.contains("driver")));
     }
 }
