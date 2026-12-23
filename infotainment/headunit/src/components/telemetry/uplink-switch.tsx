@@ -5,7 +5,7 @@ import { useAgent } from "@/stores/agent";
 import { agent } from "@/services/agent";
 import log from "@/lib/logger";
 
-/** Switches kart-agent's live uplink to the pit wall. Applied by the agent without a restart. */
+/** Switches kart-agent's live uplink. Applied by the agent without a restart. */
 export const UplinkSwitch = ({ id }: { id?: string }) => {
     const enabled = useAgent((state) => state.status?.live.enabled ?? false);
     const reachable = useAgent((state) => state.status !== null && state.error === null);
@@ -27,7 +27,7 @@ export const UplinkSwitch = ({ id }: { id?: string }) => {
     return (
         <Switch
             id={id}
-            aria-label="Send telemetry to the pit wall"
+            aria-label="Send live telemetry"
             checked={enabled}
             disabled={!reachable || busy}
             onCheckedChange={toggle}

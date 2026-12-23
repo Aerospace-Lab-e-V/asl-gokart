@@ -109,7 +109,7 @@ const SettingsPage = () => {
         <DriverSection />
 
         <SettingsSection title="System">
-          {/* Telemetry (kart-agent): the row opens the details, the switch sends to the pit wall */}
+          {/* Telemetry (kart-agent): the row opens the details, the switch is the live uplink */}
           <div className="flex items-center pr-4">
             <SettingsLinkRow className="flex-1" to="/telemetry" icon={RadioTower} title="Telemetry" value={uplinkState} />
             <Separator orientation="vertical" className="h-10 mx-4" />

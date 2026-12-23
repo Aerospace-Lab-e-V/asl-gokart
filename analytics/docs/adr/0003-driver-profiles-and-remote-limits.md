@@ -27,8 +27,6 @@ Constraints today:
   hard-coded limits. Its integration comes later. Speed limit and drive mode are dead UI on the headunit.
 - **What the Pi can enforce today** is what the headunit controls itself, for example unlocking engineering mode for a
   signed-in user with the right to it. Today that is the headunit's admin mode, unlocked with a PIN.
-- **Only Grafana uses the lab SSO so far.** The pit wall has no sign-in and is reachable only from the lab network and
-  the VPN ([ADR-0004](0004-device-access-to-the-broker.md)).
 
 ## Decision
 
@@ -194,17 +192,16 @@ While the kart is moving, the effective limit never jumps:
 - Which component runs the ramp (`zc_throttle` itself or kart-agent) is open and decided with the `zc_throttle`
   integration. Wherever it runs, the kart enforces its own hard bounds and never trusts the server alone.
 
-### One online portal, which includes the pit wall
+### One online portal, which includes the live view
 - **Profiles, stats and admin functions live in one online portal** (#251, name not decided yet). It is also the
   management interface that [ADR-0004](0004-device-access-to-the-broker.md) plans for approving device enrollments.
-- **The pit wall becomes part of the portal.** There is no separate pit wall app afterwards, and the live view sits
-  behind the lab SSO as well.
+- **The live view is part of the portal**, so it sits behind the lab SSO as well.
 - **Grafana stays a separate site.** It already uses the lab SSO.
 
 ### Where users, profiles and rights live
 - **Our own database in analytics** (the existing Postgres/TimescaleDB instance, own schema) holds users, their RFID
   keys, profiles and roles. Authorization decisions are made from this database, not from an identity provider.
-- **Keycloak does SSO for the web services** (the portal, pit-api, Grafana). It only answers *who* someone is and
+- **Keycloak does SSO for the web services** (the portal and Grafana). It only answers *who* someone is and
   provides the real name. Users are linked to their Keycloak identity; roles are never maintained in Keycloak.
 - **Development** uses a local Keycloak with made-up users. No real names, contact data or key identifiers go into the
   repository.
@@ -241,7 +238,7 @@ restart at any time. Counting on every message to arrive exactly once would leav
 - After a power cut nobody knows when the driver left. The drive then ends at the last sign of life the kart sent.
 
 ### Phases
-1. **The portal** ([ADR-0005](0005-portal.md)): lab SSO, users and roles, and the pit wall moved into it. Linking keys
+1. **The portal** ([ADR-0005](0005-portal.md)): lab SSO, users and roles, live view. Linking keys
    needs it, so it comes first.
 2. **On the kart:** RFID sign-in and linking, attribution of sessions and laps, live profile delivery, the temporary
    guest limit, and what the Pi can enforce itself (engineering mode for `ENGINEER`). Limits are delivered, shown on the
@@ -282,11 +279,6 @@ restart at any time. Counting on every message to arrive exactly once would leav
 - Pros: they follow the driver to every kart.
 - Cons: preferences have to be synced and published to the kart along with the limits.
 - Rejected. Each headunit remembers them itself.
-
-### A separate management app next to the pit wall
-- Pros: the pit wall stays as it is.
-- Cons: two web apps to run and secure; the pit wall would still need its own SSO.
-- Rejected in favour of one portal.
 
 ### Apply profile changes only at the next sign-in
 - Pros: no ramp needed while driving.

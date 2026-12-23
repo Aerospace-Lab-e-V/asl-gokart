@@ -3,8 +3,8 @@
 ## Status
 Accepted. Replaces the "mTLS and WireGuard" follow-up of [ADR-0001](0001-kart-agent-integration.md) and the WireGuard
 network in the README. Browser access to the broker and the management interface are decided in
-[ADR-0005](0005-portal.md) (2026-12-22): short-lived logins per open page replace the shared `pit-wall` user, and the
-portal's worker takes the place of `command-api`.
+[ADR-0005](0005-portal.md) (2026-12-22): short-lived logins per open page, and the portal's worker takes the place of
+`command-api`.
 
 ## Date
 2026-11-27, device rights updated 2026-12-22, rights of the portal's worker added 2026-12-23
@@ -47,7 +47,7 @@ kart-agent / speedcamera
 ```
 
 - **Device listener.** Mosquitto gets a WebSocket listener on 9002 for devices only. It is separate from the browser
-  listener on 9001, which the pit wall reaches through Caddy.
+  listener on 9001, which browsers reach through Caddy.
 - **Internal listener.** ingest and command-api keep using 1883 inside the compose network. 1883 is no longer
   published on the VM.
 - **Server certificate.** Devices see the admins' wildcard certificate and verify it against the public CA roots, not
@@ -61,17 +61,15 @@ kart-agent / speedcamera
   and port), so Mosquitto never sees the certificate.
 - **Identity.** Each device gets its own broker user and password in the same enrollment step as its certificate.
   The user name equals the certificate's common name: the kart ID for a kart, `speedcamera-<device_id>` for a timing
-  device. Mosquitto's ACLs check that user. The internal user names (`ingest`, `command-api`, `pit-wall`) and the
+  device. Mosquitto's ACLs check that user. The internal user names (`ingest`, `command-api`) and the
   `speedcamera-` prefix cannot be assigned to karts.
 - **Where users live.** Users and roles move from the password file into Mosquitto's dynamic security plugin. The
   enrollment service creates and disables device users through the plugin's MQTT control topic, without editing files
   or reloading the broker. Each device user is pinned to its client ID (`kart-agent-<kart_id>`,
   `speedcamera-<device_id>`), and so is `ingest`. The internal users move into the plugin too.
 - **Pinning only binds the pinned user.** It does not reserve the client ID: tested against Mosquitto 2.0.22, an
-  unpinned user that connects with another client's ID still takes over its session. Every user except `pit-wall` is
-  pinned. `pit-wall` cannot be (browsers choose random client IDs), and its password is in the pit wall's public
-  `/config.json`, so whoever can open the pit wall can disconnect any client. That is one more reason to keep the pit
-  wall on the lab network and VPN until Keycloak is in front; per-user browser logins close it then.
+  unpinned user that connects with another client's ID still takes over its session. Every user is therefore
+  pinned, including the browsers' short-lived ones ([ADR-0005](0005-portal.md)).
 - **Revocation.** Disabling a device's broker user takes effect immediately. The border Nginx gets no revocation
   list: a revoked device still passes the gate but cannot log in.
 
@@ -93,8 +91,8 @@ a command to send.
 - **The device generates its key**, which never leaves the device, and sends a certificate signing request.
 - **The certificate** carries the ID the admin approved as its common name, not whatever the request asked for. It is
   for client authentication only and valid for one year.
-- **The signer is a small service of our own** in the analytics workspace (`crates/enroll`, Rust and axum like
-  pit-api; wire format in `crates/enroll-proto`). It creates the broker user and signs the certificate in one step.
+- **The signer is a small service of our own** in the analytics workspace (`crates/enroll`, Rust and axum;
+  wire format in `crates/enroll-proto`). It creates the broker user and signs the certificate in one step.
   Its admin API listens on loopback inside its container only; the VM's `kart-enroll` command runs the CLI there.
 
 ### Enrollment
@@ -147,12 +145,6 @@ server {
 ```
 `/enroll` also needs a request rate limit and a small body limit. On the VM side, the Proxmox firewall admits 9002 and
 8082 only from the border Nginx.
-
-### Pit wall until Keycloak
-The pit wall's `/config.json` hands the read-only broker login to anyone who opens the page, and Caddy forwards
-`/mqtt` to the broker. Until Keycloak is in front, the border Nginx admits the pit wall and Grafana only from the lab
-network and the VPN. Otherwise the broker is reachable from the internet through the browser path and all live data
-is readable, whatever the device path does.
 
 ## Alternatives considered
 
@@ -233,5 +225,5 @@ is readable, whatever the device path does.
 - **Disabling a device** with the plugin disconnects it at once if it is connected (tested).
 - Follow-ups:
   - certificate renewal before expiry (design open); until then re-enroll with `--replace`
-  - the management interface (planned separately) and Keycloak in front of the pit wall and Grafana
+  - approving devices in the portal
   - a cross-build of kart-agent with `ring` under `cargo zigbuild` on CI (the first one comes with this change)

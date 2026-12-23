@@ -9,7 +9,7 @@ follow-up is replaced by [ADR-0004](0004-device-access-to-the-broker.md).
 2026-10-19
 
 ## Context
-The analytics backend (ingest, pit-api, pit-wall) needs a producer on the kart. The headunit (Electron 31, `infotainment/headunit`)
+The analytics backend (ingest, live view) needs a producer on the kart. The headunit (Electron 31, `infotainment/headunit`)
 already talks to the ECUs over Sero through the C++ addon `sero-node`, polled every 10 ms on the Electron main thread.
 
 The first idea was a Rust napi-rs module inside Electron for multithreaded batching and sending. Measured requirements:
@@ -22,7 +22,7 @@ The first idea was a Rust napi-rs module inside Electron for multithreaded batch
 - **The team wants one deployable.** One version, one release, the existing in-app updater (`sudo dpkg -i`), and
   configuration and monitoring from the headunit UI without SSH.
 - **A second ECU protocol is coming.** The integration must not be tied to Sero.
-- **Latency target:** ≤ 250 ms ECU → pit wall (500 ms hard limit).
+- **Latency target:** ≤ 250 ms ECU → live view (500 ms hard limit).
 
 ## Decision
 `kart-agent` is a standalone Rust binary (Tokio) in the analytics workspace, run as a **systemd service** and shipped

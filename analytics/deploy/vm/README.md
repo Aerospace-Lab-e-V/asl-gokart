@@ -165,8 +165,6 @@ docker cp bundle:/bundle /root/bundle-$V && docker rm bundle
 /root/bundle-$V/deploy/vm/install.sh     # script, units, /etc/kart-analytics/update.conf; enables the timer
 ```
 
-Releases up to 0.1.0 have this directory at `deploy/lxc/`. The scripts in it are the same.
-
 If the GHCR packages are private, first `docker login ghcr.io` with a token that has `read:packages`, and set `REGISTRY_AUTH=<user>:<token>` in `update.conf`. Making the packages public is simpler, since the repo is public anyway: on GitHub, open each package → *Package settings* → *Change visibility*.
 
 When a release changes the updater or its units, run `install.sh` from that release's directory again: `/opt/kart-analytics/current/deploy/vm/install.sh`.
@@ -212,21 +210,11 @@ docker run --rm -v /etc/kart-analytics/device-ca:/device-ca \
 
 `ca.key` never leaves the VM and is not in any backup outside it; if it is lost or the VM is compromised, create a new CA and re-enroll every device. `kart-device-ca.pem` is public: it goes to the admins for the border Nginx. Later, `sudo kart-enroll ca` prints it again.
 
-### Upgrading a VM set up before ADR-0004
-
-The first release with the enroll service changes the broker's users and ports, so prepare the VM before it deploys:
-
-1. `systemctl stop kart-analytics-update.timer`
-2. In `/etc/kart-analytics/.env`: add `MQTT_DYNSEC_ADMIN_PASSWORD` (`openssl rand -hex 24`), remove `INGEST_MQTT_USER` (the user is now always `ingest`). Releases up to 0.3.0 also need `PIT_WALL_MQTT_PASSWORD`.
-3. Create the device CA (6.1).
-4. Pin and deploy: `PIN_VERSION=<VERSION>` in `update.conf`, `systemctl start kart-analytics-update.service`, check `journalctl -u kart-analytics-update`. Then run that release's `install.sh` (installs `kart-enroll`), remove the pin and start the timer again.
-5. `mosquitto.passwd` is no longer used; delete it. Port 1883 is no longer published: devices still on an old agent stop sending until they are updated and enrolled.
-
 ### 6.2 Border Nginx (lab admins)
 
 Send the admins [`border-nginx.example.conf`](border-nginx.example.conf) with the placeholders filled in, plus `kart-device-ca.pem`. `ssl_certificate` must be the full chain (certificate plus intermediate, e.g. acme.sh's `fullchain.cer`): karts and devices don't fetch a missing intermediate the way browsers do and fail with `UnknownIssuer`. Then add the border Nginx rules to the Proxmox firewall (section 1.2).
 
-The same host serves the portal at `https://<DEVICE_HOST>/`. Its live view connects at `/pit-wall/mqtt`, because `/mqtt` is the device listener.
+The same host serves the portal at `https://<DEVICE_HOST>/`. Its live view connects at `/live-mqtt`, because `/mqtt` is the device listener.
 
 Check from a machine on the lab network:
 
@@ -341,31 +329,13 @@ To test before the border Nginx serves the portal, also add `http://<VM_IP>:8080
 
 ### 8.2 Border Nginx (lab admins)
 
-`location /` and `location = /pit-wall/mqtt` from [`border-nginx.example.conf`](border-nginx.example.conf). `location /` passes on the host, the protocol and the client's address, which the sign-in needs, and allows uploads up to 10 MB.
-
-> **Upgrading from 0.3.0 or older:** the `allow`/`deny` lines in these two locations are the only protection of the old pit wall and its shared broker login. Remove them only once the VM runs a later release.
-
-No new port or firewall rule is needed: the portal uses port 8080, like the pit wall before.
+`location /` and `location = /live-mqtt` from [`border-nginx.example.conf`](border-nginx.example.conf). `location /` passes on the host, the protocol and the client's address, which the sign-in needs, and allows uploads up to 10 MB.
 
 ### 8.3 Configure the portal
 
-1. **Settings.** Fill in the portal's part of `/etc/kart-analytics/.env` (see `.env.example`). All of it is required: without it a release with the portal does not start and the updater rolls back.
-2. **Database role.** The first start of an empty database creates it. On a database from before the portal, create it by hand, with the password from `.env`:
-
-   ```bash
-   cd /opt/kart-analytics/current/deploy/compose
-   docker compose -p kart-analytics exec -T timescaledb sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d telemetry' <<'SQL'
-   CREATE ROLE portal LOGIN PASSWORD '<PORTAL_DB_PASSWORD>';
-   GRANT CONNECT, CREATE ON DATABASE telemetry TO portal;
-   GRANT USAGE ON SCHEMA public TO portal;
-   ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO portal;
-   GRANT SELECT ON ALL TABLES IN SCHEMA public TO portal;
-   SQL
-   ```
-
-3. **The worker's broker login.** Set `WORKER_MQTT_PASSWORD` in `.env` (`openssl rand -hex 32`). The enroll service creates the user. **Do this before deploying the first release with driver sign-in**, also when upgrading; without it nothing starts and the updater rolls back.
-4. **Deploy:** `kart-analytics-update --force`.
-5. **First admin.** They sign in once, then:
+1. **Settings.** Fill in the portal's part of `/etc/kart-analytics/.env` (see `.env.example`) and `WORKER_MQTT_PASSWORD`, the broker login of the portal's worker. All of it is required: without it the stack does not start and the updater rolls back.
+2. **Deploy:** `kart-analytics-update --force`.
+3. **First admin.** They sign in once, then:
 
    ```bash
    docker exec kart-analytics-portal-1 node make-admin.mjs <E-MAIL>
@@ -374,27 +344,6 @@ No new port or firewall rule is needed: the portal uses port 8080, like the pit 
    Every further role is assigned in the portal under *Users*.
 
 Signing in works only at the address in `PORTAL_URL`; anywhere else Keycloak rejects the redirect or the session cookie is missing.
-
-### 8.4 Upgrading from 0.3.0 (pit wall removed)
-
-The portal replaces the pit wall and `pit-api`, and takes over port 8080.
-
-1. **Before the release:** the portal's settings are in `.env` (8.3), with `PORTAL_URL=https://<DEVICE_HOST>`, and the border Nginx has the new `location /` (8.2), still with its `allow`/`deny` lines.
-2. **Deploy.** `enroll` deletes the pit wall's shared login from the broker.
-3. **Check:** sign in at `https://<DEVICE_HOST>/`, and open *Live* while a kart is online.
-4. **Clean up, once you are sure you won't roll back to 0.3.0** (it needs all of this):
-
-   ```bash
-   cd /etc/kart-analytics
-   sed -i '/^PIT_API_DB_PASSWORD=/d; /^PIT_WALL_/d; /^COMPOSE_PROFILES=/d' .env
-   rm pit-wall.config.json
-   docker exec -i kart-analytics-timescaledb-1 sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d telemetry' <<'SQL'
-   DROP OWNED BY pit_api_ro;   -- only its read rights, it owns nothing
-   DROP ROLE pit_api_ro;
-   SQL
-   ```
-
-   Then the lab admins can remove the `allow`/`deny` lines (8.2) and the test addresses from the Keycloak client, and port 8083 can be closed in the Proxmox firewall.
 
 ---
 

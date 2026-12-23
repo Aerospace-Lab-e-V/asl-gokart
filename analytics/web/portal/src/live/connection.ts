@@ -29,10 +29,9 @@ export interface LoginSource {
 
 /**
  * Same path in every environment: Caddy, the border Nginx and the development server all lead it
- * to the broker. `/mqtt` on the border Nginx is taken by the devices; this one is named after the
- * portal's predecessor.
+ * to the broker. `/mqtt` on the border Nginx is taken by the devices.
  */
-const MQTT_PATH = "/pit-wall/mqtt";
+const MQTT_PATH = "/live-mqtt";
 
 /** The login lasts 5 min (crates/enroll/src/browser.rs). Background tabs get one timer a minute. */
 const RENEW_MS = 60_000;

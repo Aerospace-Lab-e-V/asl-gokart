@@ -3,7 +3,7 @@
 # Ignore rules: Dockerfile.dockerignore next to this file (the shared .dockerignore
 # excludes web/ for the Rust images).
 
-FROM oven/bun:1.4.5-alpine AS build
+FROM oven/bun:1.5.0-alpine AS build
 WORKDIR /src/web/portal
 COPY web/portal/package.json web/portal/bun.lock ./
 RUN bun install --frozen-lockfile
@@ -16,7 +16,7 @@ RUN bun build scripts/migrate.ts scripts/make-admin.ts --target node --outdir di
 # The worker (src/worker) runs from the same image: `node worker.mjs`.
 RUN bun build src/worker/main.ts --target node --outfile dist-scripts/worker.mjs
 
-FROM node:24-alpine
+FROM node:26-alpine
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=build /src/web/portal/.next/standalone ./
