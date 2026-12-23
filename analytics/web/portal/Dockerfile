@@ -14,7 +14,7 @@ RUN SKIP_ENV_VALIDATION=1 NEXT_TELEMETRY_DISABLED=1 bun run build
 # The commands as single files, so the image needs neither Bun nor node_modules for them.
 RUN bun build scripts/migrate.ts scripts/make-admin.ts --target node --outdir dist-scripts --entry-naming '[name].mjs'
 
-FROM node:24-alpine
+FROM node:26-alpine
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=build /src/web/portal/.next/standalone ./
