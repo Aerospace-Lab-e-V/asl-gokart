@@ -181,7 +181,7 @@ cp /root/bundle-$V/deploy/compose/.env.example .env              # fill in; gene
 chmod 600 .env update.conf
 ```
 
-Broker users live in Mosquitto's dynamic security plugin, not in a file (ADR-0004). On its first start the broker creates the plugin's file with the admin user `dynsec-admin` (`MQTT_DYNSEC_ADMIN_PASSWORD`); the enroll service then creates the `ingest` user from `.env` and keeps it in sync on every start. Changing `INGEST_MQTT_PASSWORD` therefore only needs a redeploy (`kart-analytics-update --force`); changing the admin password needs `mosquitto_ctrl` in the broker container as well (`setClientPassword dynsec-admin`).
+Broker users live in Mosquitto's dynamic security plugin, not in a file (ADR-0004). On its first start the broker creates the plugin's file with the admin user `dynsec-admin` (`MQTT_DYNSEC_ADMIN_PASSWORD`); the enroll service then creates the `ingest` and `portal-worker` users from `.env` and keeps them in sync on every start. Changing `INGEST_MQTT_PASSWORD` or `WORKER_MQTT_PASSWORD` therefore only needs a redeploy (`kart-analytics-update --force`); changing the admin password needs `mosquitto_ctrl` in the broker container as well (`setClientPassword dynsec-admin`).
 
 The database passwords take effect only when the database volume is created on the first start. Changing them later means `ALTER ROLE … PASSWORD` in the database as well.
 
@@ -363,8 +363,9 @@ No new port or firewall rule is needed: the portal uses port 8080, like the pit 
    SQL
    ```
 
-3. **Deploy:** `kart-analytics-update --force`.
-4. **First admin.** They sign in once, then:
+3. **The worker's broker login.** Set `WORKER_MQTT_PASSWORD` in `.env` (`openssl rand -hex 32`). The enroll service creates the user. **Do this before deploying the first release with driver sign-in**, also when upgrading; without it nothing starts and the updater rolls back.
+4. **Deploy:** `kart-analytics-update --force`.
+5. **First admin.** They sign in once, then:
 
    ```bash
    docker exec kart-analytics-portal-1 node make-admin.mjs <E-MAIL>

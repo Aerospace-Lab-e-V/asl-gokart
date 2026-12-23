@@ -7,7 +7,7 @@ network in the README. Browser access to the broker and the management interface
 portal's worker takes the place of `command-api`.
 
 ## Date
-2026-11-27, device rights updated 2026-12-22
+2026-11-27, device rights updated 2026-12-22, rights of the portal's worker added 2026-12-23
 
 ## Context
 Karts (kart-agent) and the trackside timing device (the speedcamera's kartlink plugin) publish to Mosquitto in the
@@ -81,6 +81,10 @@ Device rights (internal users as in the README's MQTT topic table):
 |---|---|---|
 | kart `<kart_id>` | `kart/<kart_id>/{live,backfill,alerts,status,cmd/ack,driver}` | `kart/<kart_id>/{cmd,profile,driver/result,laps}` |
 | timing device `speedcamera-<device_id>` | `kart/+/laps` | `kart/+/live`, `kart/+/status` |
+
+The portal's worker (`portal-worker`, an internal user, pinned to its client ID) publishes `kart/+/driver/result` and
+`kart/+/profile` and subscribes to `kart/+/driver` and `kart/+/cmd/ack`. It gets the right to publish `cmd` when there is
+a command to send.
 
 ### Device certificates
 - **Our own device CA**, used only for device client certificates. Its key is root-only on the VM under
