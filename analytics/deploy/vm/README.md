@@ -330,7 +330,7 @@ Then sign in with the lab SSO in the browser. A dashboard that stops updating wh
 
 ## 8. Portal sign-in with the lab SSO (ADR-0005)
 
-The portal is off until its Keycloak client exists (section 8.3). So far it has sign-in, users, roles and the audit log. Sections 8.1 and 8.2 are what it needs from the lab admins, so they can be requested early.
+The portal is off until its Keycloak client exists (section 8.3). So far it has sign-in, users, roles, the audit log and the live view. Sections 8.1 and 8.2 are what it needs from the lab admins, so they can be requested early.
 
 ### 8.1 Keycloak client (lab admins)
 
@@ -374,7 +374,7 @@ No new port or firewall rule is needed: the portal takes over port 8080.
    SQL
    ```
 
-2. **Settings.** Fill in the portal's part of `/etc/kart-analytics/.env` (see `.env.example`), with `PORTAL_URL=http://<VM_IP>:8083` for the first tests, and `COMPOSE_PROFILES=portal`. Admit `<TEAM_NET>` to port 8083 in the Proxmox firewall for as long as you test. Then deploy: `systemctl start kart-analytics-update.service`.
+2. **Settings.** Fill in the portal's part of `/etc/kart-analytics/.env` (see `.env.example`), with `PORTAL_URL=http://<VM_IP>:8083` for the first tests, and `COMPOSE_PROFILES=portal`. `PORTAL_ENROLL_SECRET` is shared by the portal and the enroll service: without it the portal does not start. Admit `<TEAM_NET>` to port 8083 in the Proxmox firewall for as long as you test. Then deploy: `systemctl start kart-analytics-update.service`.
 3. **First admin.** They sign in once, then:
 
    ```bash
@@ -382,6 +382,7 @@ No new port or firewall rule is needed: the portal takes over port 8080.
    ```
 
    Every further role is assigned in the portal under *Users*.
+4. **Compare the live view** (*Live* in the portal) with the pit wall on port 8080 while a kart is online. Once it does everything you need, the pit wall and `pit-api` can be removed in the next release, and the portal takes over port 8080.
 
 ---
 

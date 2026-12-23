@@ -16,6 +16,9 @@ pub const REQUESTS_PATH: &str = "/enroll/v1/requests";
 /// Timing devices' broker users and client IDs: `speedcamera-<device_id>`.
 pub const TIMING_PREFIX: &str = "speedcamera-";
 
+/// Broker users of the portal's live view (ADR-0005): one per open page, `web-<random>`.
+pub const BROWSER_PREFIX: &str = "web-";
+
 /// Broker users that no device may be enrolled as.
 pub const RESERVED_USERS: &[&str] = &[
     "ingest",
@@ -98,6 +101,11 @@ pub fn validate_device_id(kind: DeviceKind, id: &str) -> Result<(), String> {
     if RESERVED_USERS.contains(&id) {
         return Err(format!("{id:?} is reserved for an internal service"));
     }
+    if id.starts_with(BROWSER_PREFIX) {
+        return Err(format!(
+            "device IDs must not start with {BROWSER_PREFIX:?} (reserved for the portal)"
+        ));
+    }
     match kind {
         DeviceKind::Kart if id.starts_with(TIMING_PREFIX) => Err(format!(
             "kart IDs must not start with {TIMING_PREFIX:?} (reserved for timing devices)"
@@ -128,6 +136,7 @@ mod tests {
         assert!(validate_device_id(DeviceKind::Kart, "kart-01").is_ok());
         assert!(validate_device_id(DeviceKind::Kart, "speedcamera-1").is_err());
         assert!(validate_device_id(DeviceKind::Kart, "ingest").is_err());
+        assert!(validate_device_id(DeviceKind::Kart, "web-01").is_err());
         assert!(validate_device_id(DeviceKind::Kart, "kart/01").is_err());
         assert!(validate_device_id(DeviceKind::Kart, "").is_err());
         assert!(validate_device_id(DeviceKind::Timing, "speedcamera-lab").is_ok());

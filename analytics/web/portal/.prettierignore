@@ -6,3 +6,4 @@ drizzle/
 bun.lock
 test-results/
 playwright-report/
+src/gen/

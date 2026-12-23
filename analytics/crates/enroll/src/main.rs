@@ -2,6 +2,7 @@
 //! are the admin CLI. On the VM they run inside the container (`kart-enroll <command>`,
 //! installed by `deploy/vm/install.sh`), where the admin API is reachable on loopback.
 
+mod browser;
 mod ca;
 mod dynsec;
 mod server;
@@ -74,6 +75,12 @@ struct ServeArgs {
     /// Admin API; keep it on loopback.
     #[arg(long, env = "ENROLL_ADMIN_LISTEN", default_value = "127.0.0.1:8083")]
     admin_listen: SocketAddr,
+    /// API for the portal: broker logins for its live view. Only served with a secret.
+    #[arg(long, env = "ENROLL_PORTAL_LISTEN", default_value = "0.0.0.0:8084")]
+    portal_listen: SocketAddr,
+    /// Shared with the portal, at least 32 characters.
+    #[arg(long, env = "ENROLL_PORTAL_SECRET", hide_env_values = true)]
+    portal_secret: Option<String>,
     #[arg(long, env = "ENROLL_CA_DIR", default_value = "/device-ca")]
     ca_dir: PathBuf,
     /// Issue log (issued.jsonl).
@@ -130,6 +137,16 @@ async fn serve(args: ServeArgs) -> Result<()> {
     if !args.admin_listen.ip().is_loopback() {
         bail!("--admin-listen must be a loopback address: the admin API has no authentication");
     }
+    let portal_secret = args.portal_secret.filter(|s| !s.is_empty());
+    if portal_secret
+        .as_ref()
+        .is_some_and(|s| s.len() < browser::MIN_SECRET_LEN)
+    {
+        bail!(
+            "ENROLL_PORTAL_SECRET is shorter than {} characters",
+            browser::MIN_SECRET_LEN
+        );
+    }
     let ca = ca::DeviceCa::load(&args.ca_dir)?;
     std::fs::create_dir_all(&args.data_dir)
         .with_context(|| format!("creating {}", args.data_dir.display()))?;
@@ -144,9 +161,13 @@ async fn serve(args: ServeArgs) -> Result<()> {
         ingest_client_id: args.ingest_client_id,
         pit_wall_password: args.pit_wall_password.filter(|p| !p.is_empty()),
     };
+    let browsers = Arc::new(browser::Browsers::new(dynsec.clone()));
     {
-        let d = dynsec.clone();
-        tokio::spawn(async move { server::bootstrap_until_done(&d, &users).await });
+        let (d, b) = (dynsec.clone(), browsers.clone());
+        tokio::spawn(async move {
+            server::bootstrap_until_done(&d, &users, &b).await;
+            b.sweep_forever().await;
+        });
     }
     let app = Arc::new(server::App {
         store: store::Store::new(args.request_ttl_s, args.max_pending),
@@ -167,9 +188,23 @@ async fn serve(args: ServeArgs) -> Result<()> {
     .with_graceful_shutdown(shutdown_signal());
     let admin =
         axum::serve(admin, server::admin_router(app)).with_graceful_shutdown(shutdown_signal());
-    tokio::try_join!(async { public.await.context("public API") }, async {
-        admin.await.context("admin API")
-    })?;
+    let portal = async {
+        let Some(secret) = portal_secret else {
+            info!("no ENROLL_PORTAL_SECRET: the portal gets no live view logins");
+            return Ok(());
+        };
+        let listener = TcpListener::bind(args.portal_listen).await?;
+        info!(portal = %args.portal_listen, "listening");
+        axum::serve(listener, browser::portal_router(browsers, secret))
+            .with_graceful_shutdown(shutdown_signal())
+            .await
+            .context("portal API")
+    };
+    tokio::try_join!(
+        async { public.await.context("public API") },
+        async { admin.await.context("admin API") },
+        portal,
+    )?;
     Ok(())
 }
 

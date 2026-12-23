@@ -42,6 +42,8 @@ services:
       # The service keeps these internal broker users in sync with .env on every start.
       INGEST_MQTT_PASSWORD: ${INGEST_MQTT_PASSWORD:?set in .env}
       PIT_WALL_MQTT_PASSWORD: ${PIT_WALL_MQTT_PASSWORD:?set in .env}
+      # For the portal's API on :8084 (compose network only); off while empty.
+      ENROLL_PORTAL_SECRET: ${PORTAL_ENROLL_SECRET:-}
       RUST_LOG: info
     volumes:
       - ${DEVICE_CA_DIR:-/etc/kart-analytics/device-ca}:/device-ca:ro
@@ -143,8 +145,6 @@ services:
     depends_on:
       timescaledb:
         condition: service_healthy
-    ports:
-      - "8083:3000" # lab network only, for the first tests; later behind Caddy on 8080
     environment:
       DATABASE_URL: postgres://portal:${PORTAL_DB_PASSWORD:-}@timescaledb:5432/telemetry
       PORTAL_URL: ${PORTAL_URL:-}
@@ -152,7 +152,23 @@ services:
       OIDC_ISSUER: ${OIDC_ISSUER:?set in .env}
       PORTAL_OIDC_CLIENT_ID: ${PORTAL_OIDC_CLIENT_ID:-}
       PORTAL_OIDC_CLIENT_SECRET: ${PORTAL_OIDC_CLIENT_SECRET:-}
+      # Broker logins for the live view
+      ENROLL_URL: http://enroll:8084
+      ENROLL_SECRET: ${PORTAL_ENROLL_SECRET:-}
       GRAFANA_ROOT_URL: ${GRAFANA_ROOT_URL:?set in .env}
+
+  # One origin for the portal and the live view's MQTT over WebSocket.
+  portal-proxy:
+    profiles: [portal]
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    depends_on:
+      - portal
+      - mosquitto
+    ports:
+      - "8083:8080" # lab network only, for the first tests; takes over 8080 from the pit wall
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
 
 volumes:
   mosquitto-data:

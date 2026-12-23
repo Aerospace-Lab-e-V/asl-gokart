@@ -1,23 +1,8 @@
 import { execFileSync } from "node:child_process";
 
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-// The made-up people of deploy/compose/keycloak/lab-realm.dev.json; password = user name.
-
-async function signIn(page: Page, username: string) {
-    await page.goto("/");
-    await page.getByRole("button", { name: "Sign in with Lab SSO" }).click();
-    await page.locator("#username").fill(username);
-    await page.locator("#password").fill(username);
-    await page.locator("#kc-login").click();
-}
-
-async function signedInAs(browser: Browser, username: string) {
-    const page = await (await browser.newContext()).newPage();
-    await signIn(page, username);
-    await expect(page.getByRole("heading", { name: /^Hello/ })).toBeVisible();
-    return page;
-}
+import { signedInAs } from "./sign-in";
 
 test("nothing is reachable without signing in", async ({ page, request }) => {
     for (const path of ["/", "/admin/users", "/admin/audit"]) {
@@ -42,7 +27,7 @@ test("roles, deactivating and signing out", async ({ browser }) => {
     // Not an admin: no links, no pages, no API.
     await expect(dora.getByRole("link", { name: "Users" })).toHaveCount(0);
     await dora.goto("/admin/users");
-    await expect(dora).toHaveURL(/3100\/$/);
+    await expect(dora).toHaveURL(/:\d+\/$/);
     const denied = await dora.request.get("/api/trpc/admin.users?input=%7B%22json%22%3Anull%7D");
     expect(denied.status()).toBe(403);
 

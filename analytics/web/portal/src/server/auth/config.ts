@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { env } from "~/env";
 import { db } from "~/server/db";
 import * as schema from "~/server/db/schema";
+import { revokeBrokerLogins } from "~/server/live/broker-logins";
 
 /** Also the last part of the redirect URI registered in Keycloak. */
 export const SSO_PROVIDER = "keycloak";
@@ -65,6 +66,9 @@ const createAuth = () => {
                         throw new APIError("FORBIDDEN");
                     },
                 },
+                // Signing out ends all of the user's live views. Pages where they are still signed
+                // in ask for a new login.
+                delete: { after: async (session) => revokeBrokerLogins(session.userId) },
             },
         },
         rateLimit: {

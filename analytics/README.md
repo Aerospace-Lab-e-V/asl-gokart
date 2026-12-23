@@ -33,7 +33,7 @@ flowchart TB
         pitapi["pit-api<br/>(read-only)"]
         db[("TimescaleDB")]
         grafana["Grafana<br/>(history, near-live)"]
-        portal["Portal, Next.js<br/>(will include the pit wall)"]
+        portal["Portal, Next.js<br/>(will replace the pit wall)"]
         worker["Portal worker<br/>(sign-ins, limits)"]
         userdb[("Portal schema<br/>users, keys, profiles, roles")]
     end
@@ -263,11 +263,16 @@ cp .env.example .env
 bun run db:migrate
 bun run dev                               # http://localhost:3100
 bun run make-admin ada@lab.example        # after ada has signed in once
+
+cargo run -p kart-sim                     # in another terminal: a fake kart for the live view
+DATABASE_URL=postgres://kart:kart@localhost:5432/telemetry cargo run -p ingest   # and its history
 ```
+
+The development broker accepts everyone, so the live view needs no broker login here: leave `ENROLL_URL` unset. `bun run gen` (also run by `dev` and `build`) generates `src/gen/` from `schema/proto` and `schema/signals.yaml`. Generated files are not committed.
 
 A database volume from before the portal has no `portal` role. Either `down -v` once or create the role by hand, with the statements in `deploy/compose/timescaledb-init/portal.sh`.
 
-Change tables in `src/server/db/schema.ts`, then `bun run db:generate` writes the migration to commit. `lint`, `format:check`, `typecheck` and `test` work as in the pit wall; `bun run test:e2e` signs in through the real Keycloak and needs the setup above.
+Change tables in `src/server/db/schema.ts`, then `bun run db:generate` writes the migration to commit. `lint`, `format:check`, `typecheck` and `test` work as in the pit wall; `bun run test:e2e` signs in through the real Keycloak and needs the setup above, with `kart-sim` as the only kart. It ends one user's live view by deactivating them only when `ENROLL_URL` is set.
 
 > Exact commands will be updated as each component lands.
 
@@ -318,7 +323,7 @@ The ECU firmware accepts 4 subscribers per event.
 Subscribes to live and backfill topics and writes to TimescaleDB. Inserts are idempotent on `(session_id, seq)`, so live data and backfill can overlap safely and gaps fill in automatically. Lap crossings from `kart/+/laps` go to `lap_crossings`, idempotent on `crossing_id`.
 
 ### Portal (in progress)
-**So far:** sign-in with the lab SSO, users and roles, deactivating users, audit log. The rest of this section is planned.
+**So far:** sign-in with the lab SSO, users and roles, deactivating users, audit log, and the live view (next section). The rest of this section is planned.
 
 One web app behind the lab SSO for accounts, keys, limits, the live view, stats, the accident log and administration ([ADR-0005](docs/adr/0005-portal.md)). It is the only path for changing remotely what a kart is allowed to do. Admins change **driver profiles** (for example the maximum speed), not individual kart parameters: the kart a driver is signed into receives the new limits live and ramps to them, up or down, so the kart never brakes or gains power suddenly. Every request is authenticated (lab SSO), authorized from the roles in our own database, logged (who, which driver, old/new values, when), published to the kart, and only reported as applied after the kart's acknowledgment.
 
@@ -329,6 +334,8 @@ One web app behind the lab SSO for accounts, keys, limits, the live view, stats,
 
 ### `enroll`
 Device enrollment ([ADR-0004](docs/adr/0004-device-access-to-the-broker.md)). Holds the device CA, takes certificate signing requests from karts and timing devices behind the border Nginx (`/enroll/v1/requests`, lab network and VPN only for now), and answers each with a code the device shows. An admin approves by that code (`sudo kart-enroll approve <CODE>` on the VM); the service then creates the device's broker user and role in Mosquitto's dynamic security plugin (pinned to the device's client ID, only its own `kart/<id>/` topics) and signs a one-year client certificate for the approved ID. On every start it also keeps the internal broker users (`ingest`, `pit-wall`) and the roles in sync with this version. `kart-enroll disable <ID>` blocks a device at once.
+
+It also hands out the **broker logins of the portal's live view** ([ADR-0005](docs/adr/0005-portal.md)): one per open page, read-only (`live`, `status`, `laps`), pinned to its own client ID, and valid for 5 min unless the page renews it. The portal asks for them on `:8084` inside the compose network with the secret `PORTAL_ENROLL_SECRET`; without that secret, this API is off. The logins are only known in memory: after a restart, `enroll` removes the old ones, and open pages get a new one within about a second.
 
 ### `pit-api`
 Read-only HTTP for the pit wall, connected as the `pit_api_ro` role. `GET /api/karts/{kart}/sessions/{session}/samples?since_us=…&signals=101,204` returns the session's samples since `since_us` (at most 15 min back, default 5 min) as columns per signal: `{"signals": {"101": {"t_us": […], "v": […]}}}`. `GET /api/karts/{kart}/sessions/{session}/laps` returns every timing-device crossing of the session in time order: `{"crossings": [{"crossing_id", "time" (Unix µs), "lap_number", "lap_us", "verdict", …}]}`. `GET /api/health` for probes.
@@ -342,6 +349,15 @@ Laps come from a trackside timing device: the speedcamera's light barrier ([spee
 - **Delivery:** QoS 1 from an outbox on the device, so crossings recorded while the hotspot was down arrive later; ingest ignores resends.
 
 A GPS-geofence lap source (`crates/lap-timing`, planned) would publish the same message for karts without a barrier.
+
+### Live view
+The portal's live view (`/live` in `web/portal`) replaces the pit wall app (`web/pit-wall`). **Both run until the portal is in use on the VM**, then the pit wall and `pit-api` are removed. They show the same views and follow the same contract below. What differs in the portal:
+
+- **Sign-in:** every page and the data behind it need a signed-in user. The browser gets a short-lived broker login (see [`enroll`](#enroll)) instead of the shared one. Signing out or being deactivated disconnects it at once.
+- **Connection:** `src/live/connection.ts` gets and renews the login and reconnects with a new one when the broker ends it. The WebSocket path is `/pit-wall/mqtt` everywhere, because `/mqtt` on the border Nginx belongs to the devices.
+- **History seed:** from the portal's own API instead of `pit-api`.
+- **No runtime config:** `/config.json` is gone.
+- **Code:** the store, decoding and presets are in `src/live/`, the pages in `src/app/(app)/live/`.
 
 ### Pit wall (live view)
 The real-time view for the pit area (`web/pit-wall`). The crew watches one kart at a time and judges what they see. The pit wall shows data and link state only; it raises no automatic warnings.

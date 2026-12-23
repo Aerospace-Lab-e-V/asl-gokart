@@ -1,0 +1,20 @@
+# In front of the portal (ADR-0005): one origin for its pages and the live view's MQTT.
+# TLS ends at the border Nginx.
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	# MQTT over WebSocket. Browsers use /pit-wall/mqtt, because /mqtt on the border Nginx is for
+	# the devices; the border Nginx passes it on as /mqtt.
+	@mqtt path /mqtt /pit-wall/mqtt
+	handle @mqtt {
+		rewrite * /mqtt
+		reverse_proxy {$MQTT_WS_UPSTREAM:mosquitto:9001}
+	}
+
+	handle {
+		reverse_proxy {$PORTAL_UPSTREAM:portal:3000}
+	}
+}

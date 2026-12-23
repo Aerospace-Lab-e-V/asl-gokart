@@ -1,4 +1,4 @@
-//! The two HTTP faces of the service:
+//! Two of the service's three HTTP faces (the portal's is in [`crate::browser`]):
 //!
 //! - **public** (`--public-listen`, behind the border Nginx at `/enroll/`): devices submit
 //!   requests and poll them, see [`enroll_proto`]. It can only queue requests.
@@ -25,6 +25,7 @@ use tokio::sync::Mutex;
 use tracing::{info, warn};
 
 use crate::{
+    browser::{BROWSER_ROLE, Browsers},
     ca::{self, DeviceCa},
     dynsec::{Acl, Dynsec},
     store::{self, Outcome, Store},
@@ -86,7 +87,7 @@ fn subscriber_acls(suffixes: &[&str]) -> Vec<Acl> {
 
 /// Brings roles and internal users to the state this version expects. Runs on every start,
 /// so ACL changes in a new release reach the broker.
-pub async fn bootstrap(d: &Dynsec, users: &InternalUsers) -> Result<()> {
+pub async fn bootstrap(d: &Dynsec, users: &InternalUsers, browsers: &Browsers) -> Result<()> {
     d.ensure_role(TIMING_ROLE, &timing_acls()).await?;
     d.ensure_role(
         "ingest",
@@ -94,6 +95,8 @@ pub async fn bootstrap(d: &Dynsec, users: &InternalUsers) -> Result<()> {
     )
     .await?;
     d.ensure_role("pit-wall", &subscriber_acls(&["live", "status", "laps"]))
+        .await?;
+    d.ensure_role(BROWSER_ROLE, &subscriber_acls(&["live", "status", "laps"]))
         .await?;
     if let Some(pw) = &users.ingest_password {
         d.ensure_client(
@@ -116,6 +119,7 @@ pub async fn bootstrap(d: &Dynsec, users: &InternalUsers) -> Result<()> {
         )
         .await?;
     }
+    browsers.clear_unknown().await?;
     for c in d.list_clients().await? {
         for role in &c.roles {
             if let Some(kart) = role.rolename.strip_prefix(KART_ROLE_PREFIX) {
@@ -415,10 +419,10 @@ fn append_record(dir: &std::path::Path, record: &serde_json::Value) -> Result<()
 }
 
 /// Retries [`bootstrap`] until it succeeds: the broker may start after us.
-pub async fn bootstrap_until_done(d: &Dynsec, users: &InternalUsers) {
+pub async fn bootstrap_until_done(d: &Dynsec, users: &InternalUsers, browsers: &Browsers) {
     let mut delay = Duration::from_secs(1);
     loop {
-        match bootstrap(d, users).await {
+        match bootstrap(d, users, browsers).await {
             Ok(()) => {
                 info!("broker roles and internal users are up to date");
                 return;
