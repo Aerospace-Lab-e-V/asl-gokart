@@ -4,12 +4,14 @@ import { WHEEL_CIRCUMFERENCE_M } from "@/main/derive";
 import { EVENT, METHOD, RC, SERVICE, type Runtime } from "@/main/adapters/sero";
 import { defaultLightsConfig, encodeLightsConfig, type LightsConfig } from "@/main/adapters/lights-config-codec";
 import { findAnimation, welcomeTotalMs, type AnimationLayer } from "@/domain/lights";
+import type { GpsEpoch } from "@/main/dev/nmea";
 import { publish } from "@/main/signal-hub";
 
 /*
  * A simulated kart behind the Sero runtime interface (HEADUNIT_MOCK=1). It sends the zone controllers'
  * real event payloads, so the adapter decodes and derives everything exactly as on the kart, and it
  * answers light and relay commands like the firmware does. A driver loops one lap; the rest is physics.
+ * main/dev/mock-kart.ts passes the same kart on to kart-agent.
  */
 
 type EventHandler = (serviceId: number, eventId: number, payload: Buffer) => void;
@@ -68,9 +70,12 @@ export function lapTarget(t: number): number {
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const approach = (v: number, to: number, maxStep: number) => v + clamp(to - v, -maxStep, maxStep);
 
-/** Advances the kart by `dt` seconds. */
-export function step(s: Sim, dt: number): void {
-    s.t = (s.t + dt) % LAP_S;
+/** The person driving; the Kart menu (main/dev/kart-menu.ts) tells them to stop. */
+export const mockDriver = { parked: false };
+
+/** Advances the kart by `dt` seconds. A parked kart brakes to a standstill and starts a new lap afterwards. */
+export function step(s: Sim, dt: number, parked = false): void {
+    s.t = parked ? 0 : (s.t + dt) % LAP_S;
     const target = lapTarget(s.t);
     const v = Math.abs(s.speed);
     // The direction only changes at a standstill.
@@ -104,9 +109,9 @@ export function step(s: Sim, dt: number): void {
 }
 
 /*
- * GPS as kart-agent would stream it (with HEADUNIT_MOCK the agent stream is not started, so this is the only
- * writer of gps.*): the kart drives a closed loop near Herrenberg at the simulated speed, 5 Hz epochs, and
- * the receiver needs a few seconds to get a fix after start.
+ * GPS: the kart drives a closed loop near Herrenberg at the simulated speed, 5 Hz epochs, and the receiver
+ * needs a few seconds to get a fix after start. While kart-agent reads the receiver, gps.* comes from its
+ * stream as on the kart. Without an agent the mock publishes gps.* itself, so there is only ever one writer.
  */
 const GPS_ORIGIN = { lat: 48.5941, lon: 8.866 };
 /** Loop corners in metres east/north of GPS_ORIGIN, closed back to the first. */
@@ -171,7 +176,16 @@ function motorPayload(s: Sim, relays: [number, number]): Buffer {
     return p;
 }
 
+/** Where else the simulated kart's outputs go (main/dev/mock-kart.ts). */
+export interface MockOutputs {
+    onEvent?: (serviceId: number, eventId: number, payload: Buffer) => void;
+    /** True if somebody reads the receiver. */
+    onGps?: (epoch: GpsEpoch) => boolean;
+}
+
 export class MockRuntime implements Runtime {
+    constructor(private readonly outputs: MockOutputs = {}) {}
+
     private sim = initialSim();
     private last: number | null = null;
     private sinceTemps = TEMPS_EVERY_S;
@@ -196,7 +210,7 @@ export class MockRuntime implements Runtime {
         if (this.last !== null && nowMs - this.last < 100) return;
         const dt = this.last === null ? 0 : (nowMs - this.last) / 1000;
         this.last = nowMs;
-        step(this.sim, dt);
+        step(this.sim, dt, mockDriver.parked);
         const s = this.sim;
 
         this.emit(SERVICE.MOTOR, EVENT.motor.TELEMETRY, motorPayload(s, this.relays));
@@ -236,23 +250,32 @@ export class MockRuntime implements Runtime {
     }
 
     private gps(nowMs: number): void {
-        const searching = this.uptime < GPS_FIX_AFTER_S;
-        publish("gps.fix", searching ? 0 : 3, nowMs);
-        publish("gps.satellites", searching ? 3 + Math.floor(this.uptime) : 9, nowMs);
-        if (searching) return;
-        const s = this.sim;
+        const epoch = this.gpsEpoch();
+        if (this.outputs.onGps?.(epoch)) return;
+        const { fix, satellites } = epoch;
+        publish("gps.fix", fix ? 3 : 0, nowMs);
+        publish("gps.satellites", satellites, nowMs);
+        if (!fix) return;
+        publish("gps.lat", fix.lat, nowMs);
+        publish("gps.lon", fix.lon, nowMs);
+        publish("gps.speed", fix.speed, nowMs);
+        publish("gps.altitude", fix.altitude, nowMs);
+        publish("gps.hdop", fix.hdop, nowMs);
+        if (fix.heading !== null) publish("gps.heading", fix.heading, nowMs);
+    }
+
+    private gpsEpoch(): GpsEpoch {
+        if (this.uptime < GPS_FIX_AFTER_S) return { satellites: 3 + Math.floor(this.uptime), fix: null };
         const { lat, lon, bearing } = trackPosition(this.distance);
-        const kmh = Math.abs(s.speed);
-        publish("gps.lat", lat, nowMs);
-        publish("gps.lon", lon, nowMs);
-        publish("gps.speed", kmh, nowMs);
-        publish("gps.altitude", 432, nowMs);
-        publish("gps.hdop", 0.9, nowMs);
+        const speed = Math.abs(this.sim.speed);
         // Course over ground: backwards along the loop when reversing.
-        if (kmh >= GPS_HEADING_MIN_KMH) publish("gps.heading", s.reverse ? (bearing + 180) % 360 : bearing, nowMs);
+        const course = this.sim.reverse ? (bearing + 180) % 360 : bearing;
+        const heading = speed >= GPS_HEADING_MIN_KMH ? course : null;
+        return { satellites: 9, fix: { lat, lon, speed, heading, altitude: 432, hdop: 0.9 } };
     }
 
     private emit(service: number, event: number, payload: Buffer): void {
+        this.outputs.onEvent?.(service, event, payload);
         this.handlers.get(`${service}:${event}`)?.(service, event, payload);
     }
 

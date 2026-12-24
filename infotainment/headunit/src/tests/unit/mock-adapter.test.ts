@@ -2,13 +2,14 @@ jest.mock("@asl-gokart/sero-node", () => ({ SeroRuntime: jest.fn() }));
 jest.mock("electron-log/main", () => ({ info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() }));
 jest.mock("@/helpers/ipc/hardware/network-config", () => ({ getBindAddress: () => "0.0.0.0" }));
 
-import { MockRuntime, TRACK_LENGTH_M, trackPosition } from "@/main/adapters/mock";
+import { mockDriver, MockRuntime, TRACK_LENGTH_M, trackPosition } from "@/main/adapters/mock";
 import { handleEvent } from "@/main/adapters/sero";
 import { getFresh, resetSignalHub } from "@/main/signal-hub";
 import { resetDerive } from "@/main/derive";
 import { FlowState, type SignalName } from "@/domain/signals";
 
 afterEach(() => {
+    mockDriver.parked = false;
     resetSignalHub();
     resetDerive();
 });
@@ -72,6 +73,29 @@ test("GPS searches for a fix first, then drives the loop", () => {
     expect(new Set(track.map((p) => `${p.lat},${p.lon}`)).size).toBeGreaterThan(20);
     expect(track.every((p) => Math.abs(p.lat - 48.594) < 0.01 && Math.abs(p.lon - 8.866) < 0.01)).toBe(true);
     expect(track.some((p) => p.heading !== undefined)).toBe(true);
+});
+
+test("gps.* has one writer: nothing is published while kart-agent reads the receiver", () => {
+    let agentReads = true;
+    const onGps = jest.fn(() => agentReads);
+    const rt = new MockRuntime({ onGps });
+    for (let ms = 0; ms <= 10_000; ms += 100) rt.process(ms);
+    expect(onGps).toHaveBeenCalled();
+    expect(getFresh("gps.fix")).toBeUndefined();
+
+    agentReads = false;
+    rt.process(10_500);
+    expect(getFresh("gps.fix")).toBe(3);
+});
+
+test("a parked kart stops and stays, and drives on afterwards", () => {
+    const seen = run(60, (_rt, ms) => {
+        mockDriver.parked = ms >= 12_000 && ms < 40_000;
+    });
+    const speed = seen["drive.speed"]!; // one per 100 ms
+    expect(speed[119]).toBeGreaterThan(30);
+    expect(speed.slice(220, 400).every((v) => v < 1)).toBe(true); // kart-agent's threshold for changing drivers
+    expect(Math.max(...speed.slice(400))).toBeGreaterThan(30);
 });
 
 test("the GPS loop is closed and its course follows each leg", () => {

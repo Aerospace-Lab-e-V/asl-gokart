@@ -13,7 +13,35 @@ bun install
 bun run start
 ```
 
-Without a kart: `bun run start:mock` drives a simulated kart through a looping lap and answers light commands.
+This opens the headunit with a simulated kart that drives laps and answers light and relay commands. Next to it runs
+the real [kart-agent](../../analytics/README.md#kart-agent-raspberry-pi), so GPS, the Telemetry page, the uplink and
+driver sign-in work as well. No kart, Docker or network needed.
+
+kart-agent is written in Rust: install [Rust](https://rustup.rs) and a C++ compiler once, the rest happens by itself. It
+is built in the background (a few minutes the first time, then seconds). Without Rust the headunit still runs, only the
+agent's features are missing. After a change to the agent, run `bun run start` again.
+
+**Alt** shows the Kart menu, for what a person at the kart would do:
+
+| Shortcut | Does |
+|---|---|
+| Ctrl+P | parks the kart or drives on (drivers only change at standstill) |
+| Ctrl+1, Ctrl+2 | tap Ada's (driver) or Emil's (engineer) key; the same key again signs out |
+| Ctrl+3 | taps the key of a deactivated account |
+| Ctrl+4 | taps an unknown key: shows the link code, and after 12 s the key belongs to a new driver |
+
+| To | Do |
+|---|---|
+| use a real kart | `bun run start:kart`, then choose the interface in Settings > Network interface. Starts no kart-agent: the kart already has one, and its ECUs accept only four subscribers |
+| send the data to the local analytics stack | start its [backend](../../analytics/README.md#getting-started-local-development) and set the broker to `mqtt://127.0.0.1:1883` on the Telemetry page |
+| start over with fresh agent settings | delete `analytics/target/dev-headunit` |
+
+Not simulated: enrollment (it needs the enrollment service) and flashing ECUs.
+
+How it fits together: `scripts/dev.ts` starts everything. The simulated kart (`src/main/adapters/mock.ts`) is the only
+one; `src/main/dev/mock-kart.ts` offers its ECUs to the agent over Sero on loopback and plays its GPS receiver. The
+agent's configuration is `analytics/crates/kart-agent/dev/headunit/agent.toml`, and `examples/dev-portal.rs` next to it
+stands in for the broker and the portal.
 
 ## Make `Pi4` image
 

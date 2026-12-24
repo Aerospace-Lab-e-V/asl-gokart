@@ -32,6 +32,7 @@ export default defineConfig((env) => {
                 branch: gitBranch(),
                 builtAt: new Date().toISOString(),
                 dev: command === "serve",
+                mock: command === "serve" && !!process.env.HEADUNIT_MOCK,
             }),
         },
         build: {

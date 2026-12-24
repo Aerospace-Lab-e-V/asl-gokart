@@ -52,5 +52,5 @@ To try a local render on the headunit, serve it and start the headunit with the 
 
 ```bash
 python3 -m http.server 8090 --bind 127.0.0.1 --directory out        # in analytics/maps
-HEADUNIT_MAP_SERVER=http://127.0.0.1:8090/ bun run start:mock       # in infotainment/headunit
+HEADUNIT_MAP_SERVER=http://127.0.0.1:8090/ bun run start            # in infotainment/headunit
 ```

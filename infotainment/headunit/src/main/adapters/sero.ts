@@ -17,7 +17,7 @@ import {
     tempStats,
     throttlePercent,
 } from "@/main/derive";
-import { MockRuntime } from "@/main/adapters/mock";
+import { createMockKart } from "@/main/dev/mock-kart";
 import { configSignals, decodeLightsConfig } from "@/main/adapters/lights-config-codec";
 
 /*
@@ -226,7 +226,7 @@ function markAllLost(): void {
 
 function createRuntime(): Runtime {
     // HEADUNIT_MOCK=1: a simulated kart instead of the car network, for development without hardware.
-    if (process.env.HEADUNIT_MOCK) return new MockRuntime();
+    if (process.env.HEADUNIT_MOCK) return createMockKart();
     const bindIp = getBindAddress();
     return new SeroRuntime({
         port: SERO_UNICAST_PORT,
