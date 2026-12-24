@@ -10,6 +10,7 @@
 
 use std::{
     fs, io,
+    net::SocketAddr,
     path::{Path, PathBuf},
 };
 
@@ -71,6 +72,7 @@ pub struct Sero {
 pub struct Gps {
     pub enabled: bool,
     /// Serial device; empty means the first u-blox under `/dev/serial/by-id`.
+    /// `tcp://127.0.0.1:port` is a simulated receiver (development).
     pub device: String,
     /// Navigation solutions per second; the u-blox 6 supports up to 5.
     pub rate_hz: u8,
@@ -331,7 +333,16 @@ impl Config {
         if !(1..=5).contains(&self.gps.rate_hz) {
             bail!("gps.rate_hz must be between 1 and 5");
         }
-        if !self.gps.device.is_empty() && !self.gps.device.starts_with("/dev/") {
+        // Over TCP only from this machine: whoever feeds the GPS moves the kart on the map.
+        let simulated = self
+            .gps
+            .device
+            .strip_prefix(crate::gps::TCP_PREFIX)
+            .is_some_and(|addr| {
+                addr.parse::<SocketAddr>()
+                    .is_ok_and(|a| a.ip().is_loopback())
+            });
+        if !self.gps.device.is_empty() && !self.gps.device.starts_with("/dev/") && !simulated {
             bail!("gps.device must be a path under /dev/ (or empty for auto-detection)");
         }
         if !self.nfc.device.starts_with("/dev/") {
@@ -482,6 +493,7 @@ mod tests {
         assert!(apply_patch(&s, json!({"kart_id": "kart/01"})).is_err());
         assert!(apply_patch(&s, json!({"api": {"listen": "0.0.0.0:1"}})).is_err());
         assert!(apply_patch(&s, json!({"nfc": {"device": "spidev0.0"}})).is_err());
+        assert!(apply_patch(&s, json!({"gps": {"device": "tcp://10.77.0.5:2000"}})).is_err());
         // A rejected patch leaves the stored layer alone.
         assert_eq!(load(&s).unwrap().effective.kart_id, "kart-01");
 

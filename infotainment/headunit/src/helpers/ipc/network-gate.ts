@@ -67,10 +67,10 @@ export function waitForCarNetwork(mainWindow: BrowserWindow): Promise<void> {
     gateWindow = mainWindow;
     return new Promise((resolve) => {
         resolveGate = resolve;
-        const mac = getStoredMac();
+        const mac = process.env.HEADUNIT_MOCK ? null : getStoredMac();
         if (!mac) {
-            // No MAC means a bench setup: there is no car network to wait for.
-            log.info("[network-gate] No car network interface configured. Skipping gate.");
+            // No MAC means a bench setup: there is no car network to wait for. The simulated kart needs none either.
+            log.info("[network-gate] No car network interface to wait for. Skipping gate.");
             openGate();
             return;
         }

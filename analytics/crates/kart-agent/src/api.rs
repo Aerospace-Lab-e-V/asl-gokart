@@ -47,7 +47,7 @@ use crate::{
     identity::Enrollment,
     nfc::chip::Uid,
     status::Shared,
-    stream::{self, Tap},
+    stream::{self, KeyTap, Tap},
     systemd,
 };
 
@@ -235,6 +235,15 @@ async fn simulated_key(
     let Some(uid) = Uid::from_hex(&key.uid) else {
         return StatusCode::UNPROCESSABLE_ENTITY;
     };
+    // As the reader does it (`crate::nfc`).
+    let usable = !uid.is_random();
+    s.tap.key(KeyTap {
+        t_us: crate::log::now_ns() as i64 / 1000,
+        usable,
+    });
+    if !usable {
+        return StatusCode::ACCEPTED;
+    }
     match s.driver.send(driver::Input::Key(uid)).await {
         Ok(()) => StatusCode::ACCEPTED,
         Err(_) => StatusCode::SERVICE_UNAVAILABLE,

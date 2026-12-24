@@ -180,7 +180,7 @@ cargo run -p kart-agent -- --state-dir /tmp/ka/state --runtime-dir /tmp/ka/run -
 cargo run -p sero-sys --example sniff -- <iface> 0x0004:0x8001   # raw Sero events
 ```
 
-Run the headunit (`bun start` in `infotainment/headunit`) next to them to see its Telemetry page.
+To work on the headunit or on how it uses kart-agent, none of this is needed: `bun run start` in [`infotainment/headunit`](../infotainment/headunit/README.md#run) starts both with a simulated kart. If an agent already answers on `127.0.0.1:7411`, like the one of the `sero` profile, it uses that one instead of starting its own.
 
 ### Developing ingest / kart-sim locally
 
@@ -285,6 +285,7 @@ Sero client registry (subscriptions are keyed by client id, so each consumer nee
 | zone controllers | `0x771B` | 30491 |
 | kart-agent | `0x0010` | 30492 |
 | kart-sim `--output sero` | `0x0F00` + service id | 30500 + service id |
+| headunit's simulated kart (development, loopback) | `0x0F00` | 30500 |
 
 The ECU firmware accepts 4 subscribers per event.
 

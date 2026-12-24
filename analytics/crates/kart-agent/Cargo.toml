@@ -37,4 +37,7 @@ tracing-subscriber.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+# examples/dev-portal.rs speaks MQTT with rumqttc's codec.
+bytes = "1"
+rumqttc.workspace = true
 tower = { version = "0.5", features = ["util"] }

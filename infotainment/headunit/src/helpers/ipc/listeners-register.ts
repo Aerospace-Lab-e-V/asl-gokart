@@ -1,4 +1,4 @@
-import { BrowserWindow } from "electron";
+import { app, BrowserWindow } from "electron";
 import log from "electron-log/main";
 import { addThemeEventListeners } from "./theme/theme-listeners";
 import { addWindowEventListeners } from "./window/window-listeners";
@@ -14,6 +14,7 @@ import { pollNow, registerKartAgentListeners } from "@/main/kart-agent";
 import { registerSignalIpc } from "@/main/signal-ipc";
 import { startSeroAdapter } from "@/main/adapters/sero";
 import { startAgentStream } from "@/main/adapters/kart-agent";
+import { installKartMenu } from "@/main/dev/kart-menu";
 import { createMapPacks, registerMapPacksListeners } from "@/main/map-packs";
 import { handleMapTiles, TileServer } from "@/main/map-tiles-protocol";
 
@@ -33,16 +34,14 @@ export default function registerListeners(mainWindow: BrowserWindow) {
     const tiles = new TileServer(packs);
     handleMapTiles(tiles);
     registerMapPacksListeners(mainWindow, packs);
-    // Loopback: kart-agent's stream does not need the car network. With HEADUNIT_MOCK the mock kart sends
-    // the agent's signals (GPS) itself, so every signal keeps one writer.
-    if (!process.env.HEADUNIT_MOCK) {
-        startAgentStream({
-            onKeyTap: (tap) => {
-                if (!mainWindow.isDestroyed()) mainWindow.webContents.send(CH.agent.keyTap, tap);
-            },
-            onDriver: () => void pollNow(),
-        });
-    }
+    // Loopback: kart-agent's stream does not need the car network.
+    startAgentStream({
+        onKeyTap: (tap) => {
+            if (!mainWindow.isDestroyed()) mainWindow.webContents.send(CH.agent.keyTap, tap);
+        },
+        onDriver: () => void pollNow(),
+    });
+    if (process.env.HEADUNIT_MOCK && !app.isPackaged) installKartMenu();
 
     // ponytail: Defer network-bound services until car network interface is available
     waitForCarNetwork(mainWindow).then(() => {
