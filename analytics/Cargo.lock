@@ -1426,6 +1426,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "bytes",
  "chrono",
  "clap",
  "ecu-sero",
@@ -1440,6 +1441,7 @@ dependencies = [
  "prost",
  "rcgen",
  "reqwest",
+ "rumqttc",
  "rustls",
  "sd-notify",
  "serde",

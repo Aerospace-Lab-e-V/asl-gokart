@@ -1,0 +1,25 @@
+# kart-agent next to a development headunit: `bun run start` in infotainment/headunit uses
+# this directory as --config-dir. Everything is on loopback, nothing leaves this machine.
+# What you set on the Telemetry page takes precedence and is kept in analytics/target/dev-headunit/.
+kart_id = "kart-dev"
+
+[live]
+# examples/dev-portal.rs. For the real analytics stack (deploy/compose), set
+# mqtt://127.0.0.1:1883 on the Telemetry page.
+broker_url = "mqtt://127.0.0.1:18830"
+
+[sero]
+# The headunit's simulated kart offers its zone controllers here.
+interface = "lo"
+
+[gps]
+# The simulated kart's receiver.
+device = "tcp://127.0.0.1:18831"
+
+[nfc]
+# Taps come from the headunit's Kart menu (--simulated-keys).
+enabled = false
+
+[retention]
+max_bytes = 268435456
+min_free_bytes = 0

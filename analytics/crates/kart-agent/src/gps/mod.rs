@@ -11,7 +11,8 @@ pub mod framer;
 pub mod ubx;
 
 use std::{
-    io::{Read, Write},
+    io::{self, Read, Write},
+    net::TcpStream,
     path::Path,
     sync::{
         Arc,
@@ -45,6 +46,22 @@ const ACK_TIMEOUT: Duration = Duration::from_secs(2);
 const READ_TIMEOUT: Duration = Duration::from_millis(200);
 /// Ignored by USB CDC-ACM receivers; the u-blox default for a real UART.
 const BAUD: u32 = 9600;
+/// `tcp://127.0.0.1:port`: a simulated receiver on this machine (development).
+pub const TCP_PREFIX: &str = "tcp://";
+
+/// The receiver's byte stream.
+trait Port: Read + Write + Send {}
+impl<T: Read + Write + Send + ?Sized> Port for T {}
+
+fn open(device: &str) -> io::Result<Box<dyn Port>> {
+    if let Some(addr) = device.strip_prefix(TCP_PREFIX) {
+        let stream = TcpStream::connect(addr)?;
+        stream.set_read_timeout(Some(READ_TIMEOUT))?;
+        return Ok(Box::new(stream));
+    }
+    let port = serialport::new(device, BAUD).timeout(READ_TIMEOUT).open()?;
+    Ok(Box::new(port))
+}
 
 enum ReaderEvent {
     Frames { frames: Vec<Frame>, rx_us: i64 },
@@ -96,7 +113,7 @@ impl Provider {
             let Some(device) = self.wait_for_device(&mut stop).await else {
                 return;
             };
-            let port = match serialport::new(&device, BAUD).timeout(READ_TIMEOUT).open() {
+            let port = match open(&device) {
                 Ok(p) => p,
                 Err(e) => {
                     warn!(%device, "opening the GPS: {e}");
@@ -297,8 +314,7 @@ impl Provider {
 /// An explicit device if it exists, otherwise the first u-blox under `/dev/serial/by-id`.
 fn resolve_device(configured: &str) -> Option<String> {
     if !configured.is_empty() {
-        return Path::new(configured)
-            .exists()
+        return (configured.starts_with(TCP_PREFIX) || Path::new(configured).exists())
             .then(|| configured.to_owned());
     }
     let mut found: Vec<String> = std::fs::read_dir(BY_ID)
@@ -318,7 +334,7 @@ fn resolve_device(configured: &str) -> Option<String> {
 
 /// Blocking: sends the configuration, then forwards frames until stopped or the port fails.
 fn read_loop(
-    mut port: Box<dyn serialport::SerialPort>,
+    mut port: Box<dyn Port>,
     config: Vec<u8>,
     tx: mpsc::Sender<ReaderEvent>,
     stop: Arc<AtomicBool>,
@@ -336,7 +352,11 @@ fn read_loop(
     let mut frames = Vec::new();
     while !stop.load(Ordering::Relaxed) {
         match port.read(&mut buf) {
-            Ok(0) => {}
+            // A closed TCP connection; serial ports report a timeout instead.
+            Ok(0) => {
+                let _ = tx.blocking_send(ReaderEvent::Failed("receiver disconnected".into()));
+                return;
+            }
             Ok(n) => {
                 let rx_us = now_us();
                 framer.push(&buf[..n], &mut frames);
@@ -359,7 +379,10 @@ fn read_loop(
             Err(e)
                 if matches!(
                     e.kind(),
-                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted
+                    // WouldBlock: how a TCP read timeout is reported.
+                    io::ErrorKind::TimedOut
+                        | io::ErrorKind::WouldBlock
+                        | io::ErrorKind::Interrupted
                 ) => {}
             Err(e) => {
                 let _ = tx.blocking_send(ReaderEvent::Failed(e.to_string()));
@@ -379,4 +402,43 @@ async fn sleep_or_stop(d: Duration, stop: &mut watch::Receiver<bool>) -> bool {
 
 fn now_us() -> i64 {
     crate::log::now_ns() as i64 / 1000
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The simulated receiver of the headunit's development setup.
+    #[test]
+    fn reads_a_receiver_over_tcp() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let device = format!("{TCP_PREFIX}{}", server.local_addr().unwrap());
+        assert_eq!(resolve_device(&device).as_ref(), Some(&device));
+
+        let port = open(&device).unwrap();
+        let (tx, mut rx) = mpsc::channel(8);
+        let reader = thread::spawn(move || {
+            let zero = || Arc::new(AtomicU64::new(0));
+            let stop = Arc::new(AtomicBool::new(false));
+            read_loop(port, b"config".to_vec(), tx, stop, zero(), zero());
+        });
+        let (mut receiver, _) = server.accept().unwrap();
+        let mut config = [0; 6];
+        receiver.read_exact(&mut config).unwrap();
+        assert_eq!(&config, b"config");
+
+        // Longer than the read timeout: a quiet receiver is no error.
+        thread::sleep(READ_TIMEOUT * 2);
+        receiver
+            .write_all(b"$GPGLL,5057.970,N,00146.110,E,142451,A*27\r\n")
+            .unwrap();
+        let Some(ReaderEvent::Frames { frames, .. }) = rx.blocking_recv() else {
+            panic!("expected a sentence");
+        };
+        assert!(matches!(&frames[..], [Frame::Nmea(line)] if line.starts_with("$GPGLL")));
+
+        drop(receiver);
+        assert!(matches!(rx.blocking_recv(), Some(ReaderEvent::Failed(_))));
+        reader.join().unwrap();
+    }
 }
