@@ -41,7 +41,7 @@ test("OTA needs admin and a fresh standstill speed", async () => {
     fs.writeFileSync(file, "fw");
     markServiceFound(0x0001, "10.0.0.2");
 
-    await expect(triggerOta("zc_lights", "v1.0.0")).rejects.toThrow("Admin mode required");
+    await expect(triggerOta("zc_lights", "v1.0.0")).rejects.toThrow("Engineering mode required");
     unlock("69420");
 
     await expect(triggerOta("zc_lights", "v1.0.0")).rejects.toThrow("No fresh speed");

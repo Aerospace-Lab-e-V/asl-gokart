@@ -93,6 +93,11 @@ export const CH = {
     admin: {
         /** invoke(pin) -> boolean */
         unlock: "admin:unlock",
+        /** invoke -> boolean; for a signed-in engineer */
+        unlockAsDriver: "admin:unlock-as-driver",
+        /** invoke: the next tap at the key reader asks for engineering mode */
+        openPrompt: "admin:open-prompt",
+        closePrompt: "admin:close-prompt",
         lock: "admin:lock",
         /** invoke -> boolean */
         get: "admin:get",

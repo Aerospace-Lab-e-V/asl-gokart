@@ -55,7 +55,7 @@ export function setLooping(looping: boolean): void {
 
 export const setPause = (pauseS: number) => useShowroom.setState({ pauseS });
 
-// Locking admin mode ends the show.
+// Locking engineering mode ends the show.
 useSession.subscribe((s) => {
     if (!s.adminMode && useShowroom.getState().looping) setLooping(false);
 });

@@ -25,6 +25,7 @@ import SystemPage from "./pages/settings/system";
 import AppUpdatePage from "./pages/settings/app-update";
 import OfflineMapsPage from "./pages/settings/offline-maps";
 import { setDriveStylePickerOpen, useSession } from "@/stores/session";
+import { EngineeringChoice } from "@/components/driver/engineering-choice";
 import { LinkKeyDialog } from "@/components/driver/link-key-dialog";
 import { Toaster } from "@/components/ui/sonner"
 import { ErrorBoundary } from "@/components/shared/error-boundary";
@@ -36,8 +37,7 @@ import { networkGate } from "./services/app";
 // Lazy, so three.js is only parsed when the motor page is opened.
 const MotorPage = lazy(() => import("./pages/motor"));
 
-/** Sends back to Settings when admin mode is locked. */
-/** Leaves for `fallback` once admin mode is locked. */
+/** Leaves for `fallback` once engineering mode ends. */
 function AdminOnly({ children, fallback = "/settings" }: { children: React.ReactNode; fallback?: string }) {
     const adminMode = useSession((state) => state.adminMode);
     return adminMode ? <>{children}</> : <Navigate to={fallback} replace />;
@@ -111,6 +111,7 @@ function MainAppContent() {
                     <NavBar items={navBarItems} />
                 </div>}
                 <LinkKeyDialog />
+                <EngineeringChoice />
                 <Toaster />
             </div>
     );

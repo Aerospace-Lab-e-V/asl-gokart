@@ -21,13 +21,13 @@ export function assertKartStopped(): void {
 
 /**
  * The welcome may be played at a standstill. Without a speed (zc_motor offline, e.g. on an exhibition
- * booth) only admin mode may play it. zc_lights checks again with its own motor data.
+ * booth) only engineering mode may play it. zc_lights checks again with its own motor data.
  */
 export function assertWelcomeAllowed(): void {
     const speed = getFresh("drive.speed");
     if (speed === undefined) {
         if (isAdmin()) return;
-        throw new Error("No speed from the Motor Controller. Unlock admin mode to play the welcome without it.");
+        throw new Error("No speed from the Motor Controller. Open engineering mode to play the welcome without it.");
     }
     if (Math.abs(speed) >= STANDSTILL_KMH) throw new Error("The welcome can only play while the kart stands still.");
 }

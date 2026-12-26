@@ -123,7 +123,7 @@ export function gps(status: AgentStatus): Line | null {
 
 /**
  * The key reader (RFID keys), `null` for an agent without it. `detail` has the last key's identifier when main
- * sends it, which it does in admin mode only.
+ * sends it, which it does in engineering mode only.
  */
 export function keyReader(status: AgentStatus): Line | null {
     const n = status.nfc;

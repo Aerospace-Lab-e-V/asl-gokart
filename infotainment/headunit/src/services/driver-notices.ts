@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { setEngineeringOffer } from "@/stores/session";
 import type { AgentStatus, DriverNotice } from "@/services/kart-agent/schema";
 
 /** The driver's name for the header; null for agents that cannot sign drivers in. */
@@ -21,6 +22,9 @@ const NOTICES: Record<string, (name: string) => { level: "success" | "info" | "w
     refused: () => ({ level: "warning", title: "Signing in was refused" }),
     offline: () => ({ level: "warning", title: "No connection to the server", description: "You can drive as a guest" }),
     no_answer: () => ({ level: "warning", title: "No answer from the server", description: "You can drive as a guest, or tap again" }),
+    approval_refused: () => ({ level: "warning", title: "This key can't open engineering mode", description: "It takes an engineer's key, or the PIN" }),
+    approval_offline: () => ({ level: "warning", title: "No connection to the server", description: "Use the PIN" }),
+    approval_no_answer: () => ({ level: "warning", title: "No answer from the server", description: "Tap again or use the PIN" }),
     moving: () => ({ level: "warning", title: "Stop the kart first", description: "Drivers only change at standstill" }),
 };
 
@@ -35,9 +39,11 @@ export function driverNews(): (status: AgentStatus | null) => void {
     let seen: number | null | undefined;
     return (status) => {
         if (!status?.driver) return;
-        const { notice } = status.driver;
+        const { notice, driver, since_us } = status.driver;
         const isNews = seen !== undefined && notice !== null && notice.t_us !== seen;
         seen = notice?.t_us ?? null;
-        if (isNews) show(notice);
+        if (!isNews) return;
+        show(notice);
+        if (notice.kind === "signed_in" && driver?.roles.includes("ENGINEER")) setEngineeringOffer(since_us);
     };
 }

@@ -39,12 +39,23 @@ export const EnrollmentSchema = z.object({
 export type Enrollment = z.infer<typeof EnrollmentSchema>;
 
 /** Who drives the kart (analytics/crates/kart-agent/src/driver.rs). */
-const DriverStatusSchema = z.object({
+export const DriverStatusSchema = z.object({
     /** guest, signing_in (waiting for the server) or signed_in */
     state: z.string(),
-    driver: z.object({ name: z.string() }).nullable(),
+    driver: z.object({ name: z.string(), roles: z.array(z.string()) }).nullable(),
+    /** Start of the sign-in, µs since the Unix epoch. */
+    since_us: z.number().nullable(),
     /** The last tapped key belongs to nobody yet: where its owner links it. */
     link: z.object({ code: z.string(), url: z.string(), expires_at_s: z.number() }).nullable(),
+    /** An open prompt that a key can answer. Missing from agents that cannot do it. */
+    approval: z
+        .object({
+            id: z.string(),
+            /** waiting_for_key, checking (waiting for the server) or approved */
+            state: z.string(),
+        })
+        .nullable()
+        .optional(),
     /** The last thing the driver should be told; a new one has another time. */
     notice: z.object({ kind: z.string(), name: z.string().nullable(), t_us: z.number() }).nullable(),
 });
@@ -95,7 +106,7 @@ export const AgentStatusSchema = z.object({
             error: z.string().nullable(),
             last_key: z
                 .object({
-                    /** Enough to copy the key: main removes it outside admin mode (src/main/kart-agent.ts). */
+                    /** Enough to copy the key: main removes it outside engineering mode (src/main/kart-agent.ts). */
                     uid: z.string().nullable(),
                     usable: z.boolean(),
                     t_us: z.number(),

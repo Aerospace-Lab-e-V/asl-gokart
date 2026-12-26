@@ -101,7 +101,7 @@ export function registerNetworkGateListeners(): void {
     ipcMain.handle(CH.networkGate.getStatus, () => status);
 
     // Manual override from the gate's engineer info; never triggered automatically. Not admin-gated:
-    // the gate shows at boot, before anyone can unlock admin mode.
+    // the gate shows at boot, before anyone can open engineering mode.
     ipcMain.handle(CH.networkGate.skip, () => {
         if (status.ready) return;
         log.info("[network-gate] Skip/override requested by user.");

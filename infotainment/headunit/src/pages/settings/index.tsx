@@ -4,7 +4,7 @@ import { useApp } from "@/stores/app";
 import { useAgent } from "@/stores/agent";
 import { useSession } from "@/stores/session";
 import { app } from "@/services/app";
-import { admin } from "@/services/admin";
+import { admin, openAsDriver } from "@/services/admin";
 import { hardware } from "@/services/hardware";
 import { DriveModes } from "@/data/controlling_models/drivetrain";
 import { HeaderBar } from "@/components/shared/header-bar";
@@ -59,6 +59,7 @@ const SettingsPage = () => {
   const appVersion = useApp((state) => state.version);
   const updateAvailable = useApp((state) => state.updateAvailable);
   const adminMode = useSession((state) => state.adminMode);
+  const engineer = useAgent((state) => state.status?.driver?.driver?.roles.includes("ENGINEER") ?? false);
   const uplinkState = useAgent((state) =>
     state.error ? "Not running" : state.status ? uplink(state.status).state : ""
   );
@@ -91,7 +92,6 @@ const SettingsPage = () => {
   const handleAdminLogout = async () => {
     try {
       await admin.lock();
-      toast("Admin mode disabled!");
     } catch (e) {
       log.error(e);
       toast.error(`Could not lock: ${e instanceof Error ? e.message : e}`);
@@ -125,14 +125,21 @@ const SettingsPage = () => {
 
         <SettingsSection title="Access">
           {adminMode ? (
-            <SettingsRow icon={Unlock} title="Admin mode" description="Engineer settings are unlocked">
+            <SettingsRow icon={Unlock} title="Engineering mode" description="Ends when the driver changes or after 10 minutes at standstill">
               <Button variant="outline" className="h-12 px-6 text-lg" onClick={handleAdminLogout}>
                 <Lock className="mr-2 h-5 w-5" />
                 Lock
               </Button>
             </SettingsRow>
+          ) : engineer ? (
+            <SettingsRow icon={Lock} title="Engineering mode" description="Your key opens it">
+              <Button variant="outline" className="h-12 px-6 text-lg" onClick={openAsDriver}>
+                <Unlock className="mr-2 h-5 w-5" />
+                Open
+              </Button>
+            </SettingsRow>
           ) : (
-            <SettingsLinkRow to="/settings/unlock" icon={Lock} title="Admin mode" value="Locked" />
+            <SettingsLinkRow to="/settings/unlock" icon={Lock} title="Engineering mode" value="Locked" />
           )}
         </SettingsSection>
 

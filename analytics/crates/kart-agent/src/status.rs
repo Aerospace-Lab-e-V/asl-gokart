@@ -132,7 +132,7 @@ pub struct NfcStatus {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct KeyStatus {
     /// The full identifier in hex; `None` for a key that is not usable. Whoever knows it
-    /// can copy the key, so the headunit shows it in admin mode only.
+    /// can copy the key, so the headunit shows it in engineering mode only.
     pub uid: Option<String>,
     /// `false` for phones and cards that make up a new identifier on every read.
     pub usable: bool,

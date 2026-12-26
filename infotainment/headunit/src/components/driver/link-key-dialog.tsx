@@ -2,12 +2,9 @@ import React, { useEffect, useMemo } from "react";
 import { encode } from "uqr";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useMoving } from "@/hooks/use-moving";
 import { useAgent } from "@/stores/agent";
 import { setDismissedLinkCode, useSession } from "@/stores/session";
-import { useSignals } from "@/stores/signals";
-
-/** From this speed (km/h) the dialog makes room for the Drive page; same limit as main's standstill.ts. */
-const MOVING_KMH = 0.5;
 
 /** Always dark on white, in both themes: phones read inverted codes unreliably. */
 const QrCode = ({ text }: { text: string }) => {
@@ -28,7 +25,7 @@ const QrCode = ({ text }: { text: string }) => {
 export const LinkKeyDialog = () => {
     const link = useAgent((state) => state.status?.driver?.link ?? null);
     const dismissed = useSession((state) => state.dismissedLinkCode);
-    const moving = useSignals(({ "drive.speed": speed }) => !!speed && !speed.stale && Math.abs(speed.value) >= MOVING_KMH);
+    const moving = useMoving();
     const code = link?.code ?? null;
 
     useEffect(() => {
