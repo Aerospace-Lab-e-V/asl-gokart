@@ -15,6 +15,10 @@
 //! - `DELETE /v1/enroll`: cancels a pending request.
 //! - `DELETE /v1/driver`: signs the driver out; 409 while the kart moves. Answers with
 //!   [`crate::status::DriverStatus`] (also part of the status). Signing in takes a key.
+//! - `POST /v1/driver/approval` `{"action": "engineering_mode"}`: until someone taps a key, or
+//!   for a minute, a tap approves this action instead of signing in. The outcome is `approval`
+//!   in [`crate::status::DriverStatus`], which this and `DELETE` answer with.
+//! - `DELETE /v1/driver/approval`: closes the prompt.
 //! - `POST /v1/driver/simulated-key` `{"uid": "04789B0A927280"}`: a tap without a key reader.
 //!   Only exists with `--simulated-keys` (development).
 //!
@@ -38,6 +42,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use telemetry_schema::commands::v1::Action;
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::info;
 
@@ -96,6 +101,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
             get(get_enroll).post(start_enroll).delete(cancel_enroll),
         )
         .route("/v1/driver", delete(sign_out))
+        .route(
+            "/v1/driver/approval",
+            post(ask_approval).delete(close_approval),
+        )
         .layer(middleware::from_fn_with_state(state.clone(), loopback_host))
         .with_state(state)
 }
@@ -215,11 +224,52 @@ async fn sign_out(State(s): State<Arc<ApiState>>) -> Response {
             Json(json!({ "error": "stop the kart first" })),
         )
             .into_response(),
-        _ => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({ "error": "kart-agent is restarting" })),
-        )
-            .into_response(),
+        _ => restarting(),
+    }
+}
+
+fn restarting() -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({ "error": "kart-agent is restarting" })),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct ApprovalBody {
+    action: ApprovalAction,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ApprovalAction {
+    EngineeringMode,
+}
+
+async fn ask_approval(State(s): State<Arc<ApiState>>, Json(body): Json<ApprovalBody>) -> Response {
+    let action = match body.action {
+        ApprovalAction::EngineeringMode => Action::EngineeringMode,
+    };
+    set_approval(&s, Some(action)).await
+}
+
+async fn close_approval(State(s): State<Arc<ApiState>>) -> Response {
+    set_approval(&s, None).await
+}
+
+async fn set_approval(s: &ApiState, action: Option<Action>) -> Response {
+    let (reply, answer) = oneshot::channel();
+    if s.driver
+        .send(driver::Input::Approval(action, reply))
+        .await
+        .is_err()
+    {
+        return restarting();
+    }
+    match answer.await {
+        Ok(status) => Json(status).into_response(),
+        Err(_) => restarting(),
     }
 }
 

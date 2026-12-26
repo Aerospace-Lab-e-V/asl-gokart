@@ -12,11 +12,14 @@ package kart.commands.v1;
 //    signed out while offline, answer came too late) reports it as signed out.
 // So a restart or a lost message on either side sorts itself out.
 //
-// Not defined yet: speed limits, approvals with a key and the temporary guest limit.
+// Approvals with a key are different: the headunit waits for the answer, and nobody asks again.
+// If a message gets lost, the prompt says so and the key can be tapped again.
+//
+// Not defined yet: speed limits and the temporary guest limit.
 
 // kart/{id}/driver, kart to cloud, QoS 1.
 message DriverEvent {
-  // The sign-in this is about (UUIDv7).
+  // The sign-in this is about (UUIDv7). For an ApprovalRequest: the ID of the request.
   string sign_in_id = 1;
   // When it happened, Unix time in microseconds (kart clock, like the samples). 0: the kart
   // does not know, only that this sign-in is not active on it.
@@ -24,6 +27,7 @@ message DriverEvent {
   oneof event {
     SignIn sign_in = 3;
     SignOut sign_out = 4;
+    ApprovalRequest approval_request = 5;
   }
 }
 
@@ -54,14 +58,29 @@ enum SignOutReason {
   SIGN_OUT_REASON_NOT_ACTIVE = 5;
 }
 
+// Someone tapped a key to approve one action on the headunit, once. It signs nobody in or out.
+message ApprovalRequest {
+  // Like SignIn.key_uid: never log it.
+  string key_uid = 1;
+  Action action = 2;
+}
+
+// What the current driver may not do without someone who has the right to it (ADR-0003).
+enum Action {
+  ACTION_UNSPECIFIED = 0;
+  // Needs ENGINEER.
+  ACTION_ENGINEERING_MODE = 1;
+}
+
 // kart/{id}/driver/result, cloud to kart, QoS 1, not retained: anything but a successful sign-in.
 message DriverResult {
-  // The sign-in request this answers.
+  // The sign-in or approval request this answers.
   string sign_in_id = 1;
   oneof result {
     LinkCode link_code = 2;
     KeyLinked key_linked = 3;
     Refused refused = 4;
+    Approval approval = 5;
   }
 }
 
@@ -80,6 +99,14 @@ message KeyLinked {
 
 message Refused {
   RefusedReason reason = 1;
+}
+
+// Answers an ApprovalRequest.
+message Approval {
+  // False for every key that may not approve the action, also for unknown ones.
+  bool approved = 1;
+  // Whose key it was; only when approved.
+  string name = 2;
 }
 
 enum RefusedReason {

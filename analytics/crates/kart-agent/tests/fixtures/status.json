@@ -105,6 +105,12 @@
       "url": "https://portal.example/link/7KMP-Q2XW",
       "expires_at_s": 1792400600
     },
+    "approval": {
+      "id": "01900000-0000-7000-8000-000000000001",
+      "action": "engineering_mode",
+      "state": "approved",
+      "name": "Emil Example"
+    },
     "notice": {
       "kind": "signed_in",
       "name": "Ada Example",

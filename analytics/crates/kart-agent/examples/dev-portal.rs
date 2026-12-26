@@ -19,8 +19,8 @@ use rumqttc::{
     ConnAck, ConnectReturnCode, Packet, PubAck, Publish, QoS, SubAck, SubscribeReasonCode,
 };
 use telemetry_schema::commands::v1::{
-    Driver, DriverEvent, DriverResult, KeyLinked, LinkCode, Profile, Refused, RefusedReason, Role,
-    driver_event::Event, driver_result::Result as Answer,
+    Approval, Driver, DriverEvent, DriverResult, KeyLinked, LinkCode, Profile, Refused,
+    RefusedReason, Role, driver_event::Event, driver_result::Result as Answer,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -111,6 +111,20 @@ impl Portal {
                 result(sign_in_id, Answer::LinkCode(code))
             }
         }
+    }
+
+    /// Only an engineer's key approves anything so far.
+    fn approve(request_id: String, key_uid: &str) -> Reply {
+        let name = DRIVERS
+            .iter()
+            .find(|(uid, _, role)| *uid == key_uid && *role == Some(Role::Engineer))
+            .map(|(_, name, _)| name.to_string());
+        println!("approval: {}", name.as_deref().unwrap_or("refused"));
+        let approval = Approval {
+            approved: name.is_some(),
+            name: name.unwrap_or_default(),
+        };
+        result(request_id, Answer::Approval(approval))
     }
 
     /// The pending link, once its time has come.
@@ -218,6 +232,10 @@ async fn serve(stream: TcpStream, portal: &mut Portal) -> Result<()> {
                 match event.event {
                     Some(Event::SignIn(s)) => {
                         let reply = portal.sign_in(kart_id, event.sign_in_id, s.key_uid);
+                        agent.reply(kart_id, reply).await?;
+                    }
+                    Some(Event::ApprovalRequest(a)) => {
+                        let reply = Portal::approve(event.sign_in_id, &a.key_uid);
                         agent.reply(kart_id, reply).await?;
                     }
                     Some(Event::SignOut(_)) => println!("signed out"),
