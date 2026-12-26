@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import { Gauge, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DriverAvatar } from "@/components/driver/driver-avatar";
 import { useMoving } from "@/hooks/use-moving";
 import { openAsDriver } from "@/services/admin";
 import { useAgent } from "@/stores/agent";
@@ -12,7 +13,7 @@ export const EngineeringChoice = () => {
     const offer = useSession((state) => state.engineeringOffer);
     const open = useSession((state) => state.adminMode);
     const since = useAgent((state) => state.status?.driver?.since_us ?? null);
-    const name = useAgent((state) => state.status?.driver?.driver?.name);
+    const driver = useAgent((state) => state.status?.driver?.driver);
     const moving = useMoving();
     const outdated = offer !== null && (moving || open || offer !== since);
 
@@ -30,7 +31,10 @@ export const EngineeringChoice = () => {
         <Dialog open onOpenChange={(stays) => !stays && drive()}>
             <DialogContent className="max-w-2xl">
                 <DialogHeader>
-                    <DialogTitle className="text-2xl">Hello, {name}</DialogTitle>
+                    <DialogTitle className="flex items-center gap-4 text-2xl">
+                        {driver && <DriverAvatar driver={driver} className="h-14 w-14 text-xl" />}
+                        Hello, {driver?.name}
+                    </DialogTitle>
                     <DialogDescription className="text-lg">Engineering mode unlocks the engineer settings until you sign out. Your drive counts either way.</DialogDescription>
                 </DialogHeader>
                 <div className="grid grid-cols-2 gap-4 pt-2">

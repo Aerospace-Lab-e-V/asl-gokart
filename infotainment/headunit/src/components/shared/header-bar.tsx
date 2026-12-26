@@ -8,6 +8,7 @@ import { useSignal } from "@/stores/signals";
 import { useSession } from "@/stores/session";
 import { useApp } from "@/stores/app";
 import { useAgent } from "@/stores/agent";
+import { DriverAvatar } from "@/components/driver/driver-avatar";
 import { driverLabel } from "@/services/driver-notices";
 
 export const HeaderBar = () => {
@@ -15,6 +16,7 @@ export const HeaderBar = () => {
     const navigate = useNavigate();
     const telemetry = useAgent((state) => overall(state.status, state.error));
     const driver = useAgent((state) => driverLabel(state.status));
+    const signedIn = useAgent((state) => (state.status?.driver?.state === "signed_in" ? state.status.driver.driver : null));
     const adminMode = useSession((state) => state.adminMode);
     const lanConnected = useApp((state) => state.lanConnected);
     const soc = useSignal("battery.soc");
@@ -34,8 +36,9 @@ export const HeaderBar = () => {
                     {telemetry === "unknown" && <Cloud className="w-6 h-6" />}
                 </button>
                 {driver && (
-                    <button type="button" aria-label={`Driver: ${driver}`} className="-my-2 min-w-0 truncate py-2 text-lg" onClick={() => navigate("/settings")}>
-                        {driver}
+                    <button type="button" aria-label={`Driver: ${driver}`} className="-my-2 flex min-w-0 items-center gap-2 py-2 text-lg" onClick={() => navigate("/settings")}>
+                        {signedIn && <DriverAvatar driver={signedIn} />}
+                        <span className="truncate">{driver}</span>
                     </button>
                 )}
             </div>
