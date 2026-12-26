@@ -25,7 +25,7 @@ test("locked at start; the default hash accepts the old PIN only", () => {
 
 test("requireAdmin refuses until unlocked and reports changes", async () => {
     const handler = requireAdmin(async (_e, x: number) => x * 2);
-    expect(() => handler(event, 2)).toThrow("Admin mode required");
+    expect(() => handler(event, 2)).toThrow("Engineering mode required");
 
     const changes: boolean[] = [];
     const off = onAdminChange((v) => changes.push(v));

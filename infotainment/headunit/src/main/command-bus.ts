@@ -2,6 +2,7 @@ import log from "electron-log/main";
 import type { Command, CommandResult, SettableLight, ToggleLight } from "@/domain/commands";
 import { findAnimation, type AnimationLayer } from "@/domain/lights";
 import { METHOD, RC, SERVICE, fireAndForget, publishLightsConfig, request } from "@/main/adapters/sero";
+import { welcomePlayed } from "@/main/engineering-mode";
 import { assertWelcomeAllowed } from "@/main/standstill";
 
 /*
@@ -100,7 +101,9 @@ async function route(c: Record<string, unknown>): Promise<CommandResult> {
             assertWelcomeAllowed();
             const result = await request(SERVICE.LIGHTS, METHOD.lights.WELCOME, []);
             if (result.returnCode === RC.E_NOT_READY) return fail("zc_lights refused: brake, reverse or a turn signal is on, or the kart is moving");
-            return result.returnCode === RC.E_OK ? { ok: true } : rejected(result.returnCode);
+            if (result.returnCode !== RC.E_OK) return rejected(result.returnCode);
+            welcomePlayed();
+            return { ok: true };
         }
         case "lights.setWelcome": {
             const payload = setWelcomePayload(c);

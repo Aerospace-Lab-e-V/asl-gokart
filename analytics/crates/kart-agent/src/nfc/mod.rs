@@ -6,7 +6,7 @@
 //! seconds. Only a key's factory-set identifier is read, nothing is written to keys.
 //!
 //! The identifier is all it takes to copy a key. It is in the status (which the headunit
-//! shows in admin mode only), but not in the stream, and the logs have the masked form.
+//! shows in engineering mode only), but not in the stream, and the logs have the masked form.
 
 pub mod chip;
 #[cfg(test)]

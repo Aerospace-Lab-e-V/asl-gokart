@@ -111,6 +111,9 @@ export const api = {
     },
     admin: {
         unlock: call<boolean, [pin: string]>(CH.admin.unlock),
+        unlockAsDriver: call<boolean>(CH.admin.unlockAsDriver),
+        openPrompt: call<void>(CH.admin.openPrompt),
+        closePrompt: call<void>(CH.admin.closePrompt),
         lock: call<void>(CH.admin.lock),
         get: call<boolean>(CH.admin.get),
         onState: listen<boolean>(CH.admin.state),

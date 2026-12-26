@@ -3,6 +3,7 @@ import "@testing-library/jest-dom";
 import React from "react";
 import { toast } from "sonner";
 import { DriverSection } from "@/components/driver/driver-section";
+import { EngineeringChoice } from "@/components/driver/engineering-choice";
 import { LinkKeyDialog } from "@/components/driver/link-key-dialog";
 import { showKeyTap } from "@/services/bridge";
 import { driverLabel, driverNews } from "@/services/driver-notices";
@@ -15,15 +16,18 @@ jest.mock("sonner", () => ({ toast: { success: jest.fn(), info: jest.fn(), warni
 
 const LINK = { code: "7KMP-Q2XW", url: "https://portal.example/link/7KMP-Q2XW", expires_at_s: 1 };
 
+const ADA = { name: "Ada", roles: ["DRIVER"] };
+const EMIL = { name: "Emil", roles: ["DRIVER", "ENGINEER"] };
+
 const status = (over: Partial<DriverStatus> = {}) =>
-    ({ driver: { state: "guest", driver: null, link: null, notice: null, ...over } }) as AgentStatus;
+    ({ driver: { state: "guest", driver: null, since_us: null, link: null, notice: null, ...over } }) as AgentStatus;
 const show = (over: Partial<DriverStatus>) => act(() => useAgent.setState({ status: status(over) }));
 const speed = (value: number) => act(() => useSignals.setState({ "drive.speed": { value, ts: 1, stale: false } }));
 
 beforeEach(() => {
     jest.clearAllMocks();
     useAgent.setState({ status: null, error: null });
-    useSession.setState({ dismissedLinkCode: null });
+    useSession.setState({ dismissedLinkCode: null, engineeringOffer: null, adminMode: false });
     useSignals.setState({}, true);
 });
 
@@ -31,7 +35,7 @@ test("the header names the driver, and nobody for agents without sign-in", () =>
     expect(driverLabel(null)).toBeNull();
     expect(driverLabel({} as AgentStatus)).toBeNull();
     expect(driverLabel(status())).toBe("Guest");
-    expect(driverLabel(status({ state: "signed_in", driver: { name: "Ada" } }))).toBe("Ada");
+    expect(driverLabel(status({ state: "signed_in", driver: ADA }))).toBe("Ada");
 });
 
 test("each notice is shown once, and not one from before the start", () => {
@@ -80,8 +84,49 @@ test("only a signed-in driver can sign out, and hears when it didn't work", asyn
     show({});
     expect(screen.getByText("Guest")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
-    show({ state: "signed_in", driver: { name: "Ada" } });
+    show({ state: "signed_in", driver: ADA });
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Sign out" })));
     expect(signOut).toHaveBeenCalledTimes(1);
     expect(toast.error).toHaveBeenCalledWith("Not signed out", expect.anything());
+});
+
+describe("an engineer who signs in", () => {
+    const unlockAsDriver = jest.fn().mockResolvedValue(true);
+    const signIn = (driver: typeof ADA, since_us: number) => {
+        const news = driverNews();
+        news(status());
+        const next = { state: "signed_in", driver, since_us, notice: { kind: "signed_in", name: driver.name, t_us: since_us } };
+        // As in the bridge: the store has the status before the news go out.
+        show(next);
+        act(() => news(status(next)));
+    };
+
+    beforeEach(() => {
+        Object.assign(window, { api: { admin: { unlockAsDriver } } });
+        render(<EngineeringChoice />);
+    });
+
+    test("chooses engineering mode or just drives, and is asked once", async () => {
+        signIn(EMIL, 5);
+        fireEvent.click(screen.getByRole("button", { name: "Just drive" }));
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(unlockAsDriver).not.toHaveBeenCalled();
+
+        signIn(EMIL, 6);
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Engineering mode" })));
+        expect(unlockAsDriver).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    test("drives off without an answer: the question is gone for good", () => {
+        signIn(EMIL, 5);
+        speed(12);
+        speed(0);
+        expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    test("is not asked without the role", () => {
+        signIn(ADA, 5);
+        expect(screen.queryByRole("dialog")).toBeNull();
+    });
 });

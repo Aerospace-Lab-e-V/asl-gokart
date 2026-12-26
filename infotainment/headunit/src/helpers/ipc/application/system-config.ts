@@ -9,7 +9,7 @@ interface SystemConfigData {
     autoStart: boolean;
     fullscreenOnStartup: boolean;
     devToolsEnabled: boolean;
-    /** Hex sha256 of the admin PIN. Edit it in the config file; there is no UI to change it. */
+    /** Hex sha256 of the PIN for engineering mode. Edit it in the config file; there is no UI to change it. */
     adminPinHash: string;
     /** Last theme chosen in the app, applied before the window opens so the boot splash matches it. */
     theme: ThemeMode;

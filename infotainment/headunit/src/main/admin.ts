@@ -5,8 +5,9 @@ import { CH } from "@/ipc/channels";
 import { getAdminPinHash } from "@/helpers/ipc/application/system-config";
 
 /*
- * Admin mode lives in main, so privileged IPC is refused no matter what the renderer does.
- * Locked at every start; the PIN is checked against a sha256 hash from the system config.
+ * Engineering mode, called "admin" in the code (not the portal's ADMIN role). It lives in main, so privileged IPC
+ * is refused no matter what the renderer does. Locked at every start; the PIN is checked against a sha256 hash from
+ * the system config. Opening it with a key, and when it ends: engineering-mode.ts.
  */
 
 export const MAX_FAILURES = 5;
@@ -17,10 +18,10 @@ let failures = 0;
 let lockedUntil = 0;
 const listeners = new Set<(admin: boolean) => void>();
 
-function setAdmin(value: boolean): void {
+function setAdmin(value: boolean, how?: string): void {
     if (admin === value) return;
     admin = value;
-    log.info(`[admin] Admin mode ${value ? "unlocked" : "locked"}`);
+    log.info(`[admin] Engineering mode ${value ? `unlocked (${how})` : "locked"}`);
     listeners.forEach((l) => l(value));
 }
 
@@ -36,7 +37,7 @@ export function unlock(pin: unknown): boolean {
     const actual = crypto.createHash("sha256").update(String(pin)).digest();
     if (typeof pin === "string" && expected.length === actual.length && crypto.timingSafeEqual(expected, actual)) {
         failures = 0;
-        setAdmin(true);
+        setAdmin(true, "PIN");
         return true;
     }
     if (++failures >= MAX_FAILURES) {
@@ -47,6 +48,9 @@ export function unlock(pin: unknown): boolean {
     return false;
 }
 
+/** Only for engineering-mode.ts, which knows who may. */
+export const unlockWithoutPin = (how: string): void => setAdmin(true, how);
+
 export const lock = (): void => setAdmin(false);
 
 /** Returns a function that removes the listener. */
@@ -55,12 +59,12 @@ export function onAdminChange(listener: (admin: boolean) => void): () => void {
     return () => listeners.delete(listener);
 }
 
-/** Wraps an `ipcMain.handle` handler so it only runs in admin mode. */
+/** Wraps an `ipcMain.handle` handler so it only runs in engineering mode. */
 export function requireAdmin<A extends unknown[], R>(
     handler: (event: IpcMainInvokeEvent, ...args: A) => R
 ): (event: IpcMainInvokeEvent, ...args: A) => R {
     return (event, ...args) => {
-        if (!admin) throw new Error("Admin mode required");
+        if (!admin) throw new Error("Engineering mode required");
         return handler(event, ...args);
     };
 }

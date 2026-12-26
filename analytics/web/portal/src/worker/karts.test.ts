@@ -1,7 +1,9 @@
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
+import { eq } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+    Action,
     DriverEventSchema,
     DriverResultSchema,
     ProfileAckSchema,
@@ -10,7 +12,7 @@ import {
     SignOutReason,
 } from "~/gen/commands_pb";
 import type { Db } from "~/server/db";
-import { driverKey } from "~/server/db/schema";
+import { auditLog, driverKey, user } from "~/server/db/schema";
 import { createTestDb, resetPeople } from "~/server/db/test-db";
 import { listDrives } from "~/server/drivers/drives";
 
@@ -80,6 +82,50 @@ describe("a tap", () => {
     it("with something else than an identifier is refused", async () => {
         await expect(tap("'; DROP TABLE")).rejects.toThrow();
         expect(sent).toEqual([]);
+    });
+});
+
+describe("a tap at a prompt", () => {
+    const approve = async (keyUid = KEY, action = Action.ENGINEERING_MODE) => {
+        await send({
+            signInId: ID,
+            tUs: 1n,
+            event: { case: "approvalRequest", value: { keyUid, action } },
+        });
+        const { signInId, result } = fromBinary(DriverResultSchema, sent.at(-1)!.payload);
+        if (result.case !== "approval") throw new Error(`unexpected ${result.case}`);
+        expect(signInId).toBe(ID);
+        return result.value;
+    };
+    const setAda = (change: Partial<typeof user.$inferInsert>) =>
+        db.update(user).set(change).where(eq(user.id, "ada"));
+
+    it("with an engineer's key approves, is logged once and signs nobody in", async () => {
+        await link();
+        await setAda({ roles: ["DRIVER", "ENGINEER"] });
+        expect(await approve()).toMatchObject({ approved: true, name: "Ada" });
+        // The broker may deliver it twice.
+        expect(await approve()).toMatchObject({ approved: true, name: "Ada" });
+        expect(sent.map((m) => m.topic)).toEqual(Array(2).fill("kart/kart-01/driver/result"));
+        expect(await db.select().from(auditLog)).toMatchObject([
+            {
+                actorId: "ada",
+                action: "kart.approve",
+                details: { action: "ENGINEERING_MODE", kart: "kart-01", request: ID },
+            },
+        ]);
+    });
+
+    it("with any other key is refused", async () => {
+        expect(await approve()).toMatchObject({ approved: false, name: "" });
+        await link();
+        // Ada is an admin, which is not enough.
+        expect(await approve()).toMatchObject({ approved: false });
+        await setAda({ roles: ["DRIVER", "ENGINEER"], deactivatedAt: new Date() });
+        expect(await approve()).toMatchObject({ approved: false });
+        await setAda({ deactivatedAt: null });
+        expect(await approve(KEY, Action.UNSPECIFIED)).toMatchObject({ approved: false });
+        expect(await db.select().from(auditLog)).toEqual([]);
     });
 });
 

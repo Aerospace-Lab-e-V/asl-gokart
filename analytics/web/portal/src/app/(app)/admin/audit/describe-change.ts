@@ -4,6 +4,7 @@ import { ROLE_LABELS } from "~/components/role-badges";
 
 const roles = z.array(z.enum(["DRIVER", "ENGINEER", "ADMIN"]));
 const keyChange = z.object({ name: z.string(), key: z.string(), kart: z.string().optional() });
+const approval = z.object({ action: z.literal("ENGINEERING_MODE"), kart: z.string() });
 const roleChange = z.object({ from: roles, to: roles });
 
 /** An audit log entry in words. Unknown actions are shown as they are, never hidden. */
@@ -29,6 +30,11 @@ export function describeChange(action: string, details: unknown): string {
             const { name, key, kart } = change.data;
             const what = action === "key.link" ? "linked" : "unlinked";
             return `Key ${what}: ${name} (${key})${kart ? `, tapped on ${kart}` : ""}`;
+        }
+        case "kart.approve": {
+            const approved = approval.safeParse(details);
+            if (!approved.success) break;
+            return `Approved engineering mode on ${approved.data.kart} with their key`;
         }
         case "user.deactivate":
             return "Account deactivated";

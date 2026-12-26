@@ -19,7 +19,7 @@ import log from "@/lib/logger";
 /*
  * Enrollment (analytics ADR-0004): the kart asks the analytics server for a certificate and a
  * broker login, shows the code it gets back, and an admin approves that code on the server
- * (`kart-enroll approve <CODE>`). Starting and cancelling need admin mode.
+ * (`kart-enroll approve <CODE>`). Starting and cancelling need engineering mode.
  */
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));

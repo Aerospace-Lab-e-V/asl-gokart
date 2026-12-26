@@ -192,7 +192,7 @@ const EcuController = ({ definition }: { definition: EcuDefinition }) => {
                 setRun((r) => r && { ...r, step: FlashStep.Send });
             }
             step = FlashStep.Send;
-            // Main refuses (and rejects with why) while the kart moves or admin mode is locked.
+            // Main refuses (and rejects with why) while the kart moves or engineering mode is locked.
             // From here the main process reports the progress (onOtaProgress).
             await firmware.triggerOta(definition.id, release.tag);
         } catch (err) {

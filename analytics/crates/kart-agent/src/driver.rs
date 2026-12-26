@@ -25,8 +25,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use telemetry_schema::{
     commands::v1::{
-        DriverEvent, DriverResult, Profile, ProfileAck, RefusedReason, Role, SignIn, SignOut,
-        SignOutReason, driver_event::Event, driver_result,
+        Action, ApprovalRequest, DriverEvent, DriverResult, Profile, ProfileAck, RefusedReason,
+        Role, SignIn, SignOut, SignOutReason, driver_event::Event, driver_result,
     },
     ids,
 };
@@ -37,7 +37,7 @@ use uuid::Uuid;
 use crate::{
     log::LogHandle,
     nfc::chip::Uid,
-    status::{DriverInfo, DriverNotice, DriverStatus, LinkStatus, Shared},
+    status::{ApprovalStatus, DriverInfo, DriverNotice, DriverStatus, LinkStatus, Shared},
     stream::Tap,
 };
 
@@ -46,6 +46,9 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
 /// Standstill until the driver is signed out, so that a forgotten sign-out does not count the
 /// next person's drive for them.
 const IDLE_SIGN_OUT: Duration = Duration::from_secs(10 * 60);
+/// How long a prompt waits for a key. While it is open, a tap signs nobody in, so a forgotten
+/// one must not stay.
+const APPROVAL_TIMEOUT: Duration = Duration::from_secs(60);
 const TICK: Duration = Duration::from_millis(500);
 
 /// A speed older than this says nothing about now.
@@ -96,6 +99,28 @@ struct Link {
     status: LinkStatus,
 }
 
+/// A prompt on the headunit that a key can approve. It approves one action, once.
+struct Approval {
+    id: String,
+    action: Action,
+    /// When it was opened, tapped at or approved.
+    touched: Instant,
+    state: ApprovalState,
+}
+
+enum ApprovalState {
+    WaitingForKey,
+    /// Every tap is a request of its own, so that a late answer to one is not taken for the
+    /// answer to the next.
+    Checking {
+        request_id: String,
+        since: Instant,
+    },
+    Approved {
+        name: String,
+    },
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Now {
     mono: Instant,
@@ -133,6 +158,10 @@ enum Output {
         sign_in_id: String,
         reason: SignOutReason,
     },
+    Approved {
+        request_id: String,
+        action: Action,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,6 +175,7 @@ struct Machine {
     ended: Option<Ended>,
     pending: Option<Pending>,
     link: Option<Link>,
+    approval: Option<Approval>,
     notice: Option<DriverNotice>,
     /// Last movement, or the sign-in if that was later.
     last_moved: Instant,
@@ -159,6 +189,7 @@ impl Machine {
             ended,
             pending: None,
             link: None,
+            approval: None,
             notice: None,
             last_moved: now.mono,
         }
@@ -177,6 +208,7 @@ impl Machine {
             driver: self.active.as_ref().map(|a| a.info.clone()),
             since_us: self.active.as_ref().map(|a| a.since_us),
             link: self.link.as_ref().map(|l| l.status.clone()),
+            approval: self.approval.as_ref().map(Approval::status),
             notice: self.notice.clone(),
         }
     }
@@ -193,6 +225,9 @@ impl Machine {
         // Taps until the answer arrives change nothing: it takes well under a second.
         if self.pending.is_some() {
             return vec![];
+        }
+        if self.approval.is_some() {
+            return self.approve_with(uid, kart);
         }
         self.link = None;
         if kart.moving {
@@ -220,6 +255,67 @@ impl Machine {
                 session_id: self.session_id.clone(),
             })),
         })]
+    }
+
+    /// Opens a prompt, in place of one that is still open.
+    fn ask_approval(&mut self, action: Action, now: Now) {
+        self.approval = Some(Approval {
+            id: Uuid::now_v7().to_string(),
+            action,
+            touched: now.mono,
+            state: ApprovalState::WaitingForKey,
+        });
+    }
+
+    /// A tap while a prompt is open only answers the prompt, whoever's key it is.
+    fn approve_with(&mut self, uid: &str, kart: Kart) -> Vec<Output> {
+        let Some(approval) = &mut self.approval else {
+            return vec![];
+        };
+        if !matches!(approval.state, ApprovalState::WaitingForKey) {
+            return vec![];
+        }
+        approval.touched = kart.now.mono;
+        if !kart.online {
+            self.notify(kart.now, "approval_offline", None);
+            return vec![];
+        }
+        let request_id = Uuid::now_v7().to_string();
+        approval.state = ApprovalState::Checking {
+            request_id: request_id.clone(),
+            since: kart.now.mono,
+        };
+        vec![Output::Event(DriverEvent {
+            sign_in_id: request_id,
+            t_us: kart.now.t_us,
+            event: Some(Event::ApprovalRequest(ApprovalRequest {
+                key_uid: uid.into(),
+                action: approval.action as i32,
+            })),
+        })]
+    }
+
+    fn approval_answer(
+        &mut self,
+        id: &str,
+        answer: telemetry_schema::commands::v1::Approval,
+        now: Now,
+    ) -> Vec<Output> {
+        let Some(approval) = self.approval.as_mut().filter(|a| a.is_checking(id)) else {
+            return vec![];
+        };
+        approval.touched = now.mono;
+        if !answer.approved {
+            // Someone else may have the right key.
+            approval.state = ApprovalState::WaitingForKey;
+            self.notify(now, "approval_refused", None);
+            return vec![];
+        }
+        approval.state = ApprovalState::Approved { name: answer.name };
+        vec![Output::Approved {
+            request_id: id.into(),
+            action: approval.action,
+        }]
     }
 
     fn sign_out(&mut self, kart: Kart) -> Result<Vec<Output>, SignOutError> {
@@ -297,8 +393,11 @@ impl Machine {
         }
     }
 
-    fn result(&mut self, answer: DriverResult, now: Now) {
+    fn result(&mut self, answer: DriverResult, now: Now) -> Vec<Output> {
         let id = answer.sign_in_id;
+        if let Some(driver_result::Result::Approval(a)) = answer.result {
+            return self.approval_answer(&id, a, now);
+        }
         if self.pending.as_ref().is_some_and(|p| p.sign_in_id == id) {
             match answer.result {
                 Some(driver_result::Result::LinkCode(l)) => {
@@ -318,7 +417,7 @@ impl Machine {
                     };
                     self.notify(now, kind, None);
                 }
-                _ => return,
+                _ => return vec![],
             }
             self.pending = None;
         } else if self.link.as_ref().is_some_and(|l| l.sign_in_id == id)
@@ -327,6 +426,7 @@ impl Machine {
             self.link = None;
             self.notify(now, "key_linked", Some(k.name));
         }
+        vec![]
     }
 
     fn tick(&mut self, kart: Kart) -> Vec<Output> {
@@ -350,11 +450,48 @@ impl Machine {
         {
             self.link = None;
         }
+        self.approval
+            .take_if(|a| now.mono.duration_since(a.touched) >= APPROVAL_TIMEOUT);
+        if let Some(approval) = &mut self.approval
+            && let ApprovalState::Checking { since, .. } = approval.state
+            && now.mono.duration_since(since) >= ANSWER_TIMEOUT
+        {
+            approval.state = ApprovalState::WaitingForKey;
+            self.notify(now, "approval_no_answer", None);
+        }
         if now.mono.duration_since(self.last_moved) >= IDLE_SIGN_OUT {
             return self.end(SignOutReason::Idle, now);
         }
         vec![]
     }
+}
+
+impl Approval {
+    fn is_checking(&self, id: &str) -> bool {
+        matches!(&self.state, ApprovalState::Checking { request_id, .. } if request_id == id)
+    }
+
+    fn status(&self) -> ApprovalStatus {
+        let (state, name) = match &self.state {
+            ApprovalState::WaitingForKey => ("waiting_for_key", None),
+            ApprovalState::Checking { .. } => ("checking", None),
+            ApprovalState::Approved { name } => ("approved", Some(name.clone())),
+        };
+        ApprovalStatus {
+            id: self.id.clone(),
+            action: action_name(self.action),
+            state: state.into(),
+            name,
+        }
+    }
+}
+
+/// As in the local API: `engineering_mode`.
+fn action_name(action: Action) -> String {
+    action
+        .as_str_name()
+        .trim_start_matches("ACTION_")
+        .to_lowercase()
 }
 
 fn report(ended: &Ended) -> Output {
@@ -454,6 +591,9 @@ pub enum Input {
     Message(Message),
     /// The button on the headunit.
     SignOut(oneshot::Sender<Result<(), SignOutError>>),
+    /// The headunit wants an action approved; `None` closes the prompt. Answered with the
+    /// new status.
+    Approval(Option<Action>, oneshot::Sender<DriverStatus>),
 }
 
 /// What the kart subscribes to for signing in.
@@ -507,6 +647,7 @@ impl Provider {
             };
             let before = (machine.active.clone(), machine.ended.clone());
             let mut answer = None;
+            let mut asked = None;
             let outputs = match input {
                 None => machine.tick(kart),
                 Some(Input::Key(uid)) => machine.key(&uid.to_string(), kart),
@@ -514,6 +655,14 @@ impl Provider {
                     let result = machine.sign_out(kart);
                     answer = Some((reply, result.as_ref().map(|_| ()).map_err(|e| *e)));
                     result.unwrap_or_default()
+                }
+                Some(Input::Approval(action, reply)) => {
+                    match action {
+                        Some(action) => machine.ask_approval(action, now),
+                        None => machine.approval = None,
+                    }
+                    asked = Some(reply);
+                    vec![]
                 }
                 Some(Input::Message(m)) => self.message(&mut machine, &m, kart),
             };
@@ -530,6 +679,9 @@ impl Provider {
             if let Some((reply, result)) = answer {
                 let _ = reply.send(result);
             }
+            if let Some(reply) = asked {
+                let _ = reply.send(machine.status());
+            }
         }
     }
 
@@ -544,8 +696,8 @@ impl Provider {
             }
         } else if m.topic == telemetry_schema::driver_result_topic(&self.kart_id) {
             match DriverResult::decode(m.payload.as_slice()) {
-                Ok(r) => machine.result(r, kart.now),
-                Err(e) => warn!("unreadable answer to a sign-in: {e}"),
+                Ok(r) => return machine.result(r, kart.now),
+                Err(e) => warn!("unreadable answer to a tap: {e}"),
             }
         }
         vec![]
@@ -581,6 +733,15 @@ impl Provider {
                 self.log.event(
                     "driver.signed_out",
                     json!({ "sign_in_id": sign_in_id, "reason": reason }),
+                );
+                return;
+            }
+            Output::Approved { request_id, action } => {
+                let action = action_name(action);
+                info!(%request_id, action, "approved with a key");
+                self.log.event(
+                    "driver.approved",
+                    json!({ "request_id": request_id, "action": action }),
                 );
                 return;
             }
@@ -891,6 +1052,101 @@ mod tests {
             (r.notice().as_str(), r.m.status().state.as_str()),
             ("deactivated", "guest")
         );
+    }
+
+    /// Taps a key at an open prompt and returns the ID of the request.
+    fn tap_to_approve(r: &mut Rig, uid: &str) -> String {
+        match r.m.key(uid, r.kart).as_slice() {
+            [Output::Event(e)] => {
+                assert!(matches!(&e.event, Some(Event::ApprovalRequest(a))
+                    if a.key_uid == uid && a.action() == Action::EngineeringMode));
+                e.sign_in_id.clone()
+            }
+            other => panic!("no approval request: {other:?}"),
+        }
+    }
+
+    fn approval(id: &str, approved: bool) -> DriverResult {
+        DriverResult {
+            sign_in_id: id.into(),
+            result: Some(driver_result::Result::Approval(
+                telemetry_schema::commands::v1::Approval {
+                    approved,
+                    name: if approved {
+                        "Emil".into()
+                    } else {
+                        String::new()
+                    },
+                },
+            )),
+        }
+    }
+
+    fn prompt(r: &Rig) -> Option<String> {
+        r.m.status().approval.map(|a| a.state)
+    }
+
+    #[test]
+    fn a_key_approves_an_action_and_changes_nothing_about_the_driver() {
+        let mut r = Rig::new();
+        r.sign_in(ADA, "Ada");
+        r.m.ask_approval(Action::EngineeringMode, r.kart.now);
+        assert_eq!(prompt(&r).as_deref(), Some("waiting_for_key"));
+
+        // Not even the driver's own key signs out now.
+        let id = tap_to_approve(&mut r, ADA);
+        assert_eq!(prompt(&r).as_deref(), Some("checking"));
+        assert!(r.m.result(approval(&id, false), r.kart.now).is_empty());
+        assert_eq!(r.notice(), "approval_refused");
+
+        let id = tap_to_approve(&mut r, BEN);
+        let out = r.m.result(approval(&id, true), r.kart.now);
+        assert!(matches!(&out[..], [Output::Approved { request_id, .. }] if *request_id == id));
+        let status = r.m.status();
+        assert_eq!(status.driver.unwrap().name, "Ada");
+        let approved = status.approval.unwrap();
+        assert_eq!(
+            (approved.action.as_str(), approved.state.as_str()),
+            ("engineering_mode", "approved")
+        );
+        assert_eq!(approved.name.as_deref(), Some("Emil"));
+    }
+
+    #[test]
+    fn an_answer_to_another_tap_approves_nothing() {
+        let mut r = Rig::new();
+        r.m.ask_approval(Action::EngineeringMode, r.kart.now);
+        let late = tap_to_approve(&mut r, BEN);
+        r.wait(ANSWER_TIMEOUT);
+        assert_eq!(r.notice(), "approval_no_answer");
+        tap_to_approve(&mut r, ADA);
+        assert!(r.m.result(approval(&late, true), r.kart.now).is_empty());
+        assert_eq!(prompt(&r).as_deref(), Some("checking"));
+
+        r.m.approval = None;
+        assert!(r.m.result(approval(&late, true), r.kart.now).is_empty());
+        assert_eq!(prompt(&r), None);
+    }
+
+    #[test]
+    fn a_forgotten_prompt_closes_and_keys_sign_in_again() {
+        let mut r = Rig::new();
+        r.m.ask_approval(Action::EngineeringMode, r.kart.now);
+        r.wait(APPROVAL_TIMEOUT - Duration::from_secs(1));
+        assert!(prompt(&r).is_some());
+        r.wait(Duration::from_secs(1));
+        assert_eq!(prompt(&r), None);
+        r.sign_in(ADA, "Ada");
+    }
+
+    #[test]
+    fn without_a_link_a_key_approves_nothing() {
+        let mut r = Rig::new();
+        r.m.ask_approval(Action::EngineeringMode, r.kart.now);
+        r.kart.online = false;
+        assert!(r.m.key(BEN, r.kart).is_empty());
+        assert_eq!(r.notice(), "approval_offline");
+        assert_eq!(prompt(&r).as_deref(), Some("waiting_for_key"));
     }
 
     #[test]

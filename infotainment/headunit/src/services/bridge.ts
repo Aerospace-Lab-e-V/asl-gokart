@@ -22,7 +22,11 @@ export function startBridge(): () => void {
         api.agent.onState((state) => useAgent.setState(state)),
         api.agent.onKeyTap(showKeyTap),
         api.hardware.onConnection((lanConnected) => useApp.setState({ lanConnected })),
-        api.admin.onState((adminMode) => useSession.setState({ adminMode })),
+        api.admin.onState((adminMode) => {
+            useSession.setState({ adminMode });
+            // It also ends by itself, e.g. with the driver.
+            toast(adminMode ? "Engineering mode is on" : "Engineering mode is off", { id: "engineering-mode" });
+        }),
     ];
     // Snapshots after subscribing, so nothing pushed in between is lost; a push that arrived first wins.
     api.signals.snapshot().then((all) => useSignals.setState((cur) => ({ ...all, ...cur })));

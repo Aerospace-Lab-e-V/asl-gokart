@@ -76,7 +76,7 @@ const PadKey = ({
     );
 };
 
-/** On-screen keypad for the admin PIN; `onChange` receives the new code after every key. */
+/** On-screen keypad for the PIN; `onChange` receives the new code after every key. */
 export const CodeNumberpad = ({ value, onChange }: { value: string; onChange: (pin: string) => void }) => {
     const full = value.length >= PIN_LENGTH;
     const empty = value.length === 0;

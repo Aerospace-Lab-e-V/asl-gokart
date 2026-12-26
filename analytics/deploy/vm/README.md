@@ -226,7 +226,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<DEVICE_HOST>/      # 307: the 
 
 ### 6.3 Enroll a device
 
-1. **Kart:** headunit → *Telemetry* → *Configure* (admin mode): broker `wss://<DEVICE_HOST>/mqtt`, save. Then *Enroll* on the Telemetry page. The kart must be on the lab network (phase 1). It shows a code like `K7QM-2XTR`.
+1. **Kart:** headunit → *Telemetry* → *Configure* (engineering mode): broker `wss://<DEVICE_HOST>/mqtt`, save. Then *Enroll* on the Telemetry page. The kart must be on the lab network (phase 1). It shows a code like `K7QM-2XTR`.
    **Speedcamera:** web UI → lap timer → kart link: server `<DEVICE_HOST>`, device ID, *Enroll*.
 2. **Admin, on the VM:**
 

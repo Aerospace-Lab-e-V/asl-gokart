@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, ipcMain } from "electron";
 import log from "electron-log/main";
 import { addThemeEventListeners } from "./theme/theme-listeners";
 import { addWindowEventListeners } from "./window/window-listeners";
@@ -10,6 +10,7 @@ import { registerUpdaterListeners } from "./updater/updater-listeners";
 import { registerNetworkGateListeners, waitForCarNetwork } from "./network-gate";
 import { CH } from "@/ipc/channels";
 import { registerAdminListeners } from "@/main/admin";
+import { closePrompt, openPrompt, startEngineeringMode, unlockAsDriver } from "@/main/engineering-mode";
 import { pollNow, registerKartAgentListeners } from "@/main/kart-agent";
 import { registerSignalIpc } from "@/main/signal-ipc";
 import { startSeroAdapter } from "@/main/adapters/sero";
@@ -20,6 +21,10 @@ import { handleMapTiles, TileServer } from "@/main/map-tiles-protocol";
 
 export default function registerListeners(mainWindow: BrowserWindow) {
     registerAdminListeners(mainWindow);
+    startEngineeringMode();
+    ipcMain.handle(CH.admin.unlockAsDriver, () => unlockAsDriver());
+    ipcMain.handle(CH.admin.openPrompt, () => openPrompt());
+    ipcMain.handle(CH.admin.closePrompt, () => closePrompt());
     addWindowEventListeners(mainWindow);
     addThemeEventListeners();
     addAppEventListeners(mainWindow);

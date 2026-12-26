@@ -3,6 +3,7 @@ import { CH } from "@/ipc/channels";
 import { cancelEnrollment, getConfig, getStatus, putConfig, signOutDriver, startEnrollment } from "@/main/kart-agent-client";
 import type { AgentState, ConfigPatch } from "@/services/kart-agent/schema";
 import { isAdmin, requireAdmin } from "./admin";
+import { onAgentState } from "./engineering-mode";
 
 /* Polls kart-agent's status from main and pushes it to the window, so the renderer never fetches it. */
 
@@ -26,7 +27,7 @@ export async function pollAgent(): Promise<AgentState> {
     return state;
 }
 
-/** What the renderer gets: a key's identifier is enough to copy the key, so it leaves main in admin mode only. */
+/** What the renderer gets: a key's identifier is enough to copy the key, so it leaves main in engineering mode only. */
 export function forRenderer(full: AgentState): AgentState {
     const nfc = full.status?.nfc;
     if (isAdmin() || !full.status || !nfc?.last_key) return full;
@@ -65,6 +66,7 @@ export function registerKartAgentListeners(mainWindow: BrowserWindow): void {
     ipcMain.handle(CH.agent.signOut, () => signOutDriver());
 
     push = (next) => {
+        onAgentState(next);
         if (!mainWindow.isDestroyed()) mainWindow.webContents.send(CH.agent.state, forRenderer(next));
     };
     running = true;

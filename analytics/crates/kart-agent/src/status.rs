@@ -132,7 +132,7 @@ pub struct NfcStatus {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct KeyStatus {
     /// The full identifier in hex; `None` for a key that is not usable. Whoever knows it
-    /// can copy the key, so the headunit shows it in admin mode only.
+    /// can copy the key, so the headunit shows it in engineering mode only.
     pub uid: Option<String>,
     /// `false` for phones and cards that make up a new identifier on every read.
     pub usable: bool,
@@ -151,6 +151,8 @@ pub struct DriverStatus {
     pub since_us: Option<i64>,
     /// An unknown key was tapped: show this code until it is linked or expires.
     pub link: Option<LinkStatus>,
+    /// The headunit asked for a key to approve an action.
+    pub approval: Option<ApprovalStatus>,
     /// The last thing worth telling the driver.
     pub notice: Option<DriverNotice>,
 }
@@ -171,10 +173,23 @@ pub struct LinkStatus {
     pub expires_at_s: i64,
 }
 
+/// An open prompt. It is gone once it was closed or nobody tapped a key for a while.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ApprovalStatus {
+    pub id: String,
+    /// `engineering_mode`
+    pub action: String,
+    /// `waiting_for_key`, `checking` (waiting for the server) or `approved`
+    pub state: String,
+    /// Who approved it.
+    pub name: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct DriverNotice {
     /// `signed_in`, `signed_out`, `signed_out_idle`, `signed_out_remotely`, `key_linked`,
-    /// `deactivated`, `refused`, `offline`, `moving` or `no_answer`
+    /// `deactivated`, `refused`, `offline`, `moving` or `no_answer`; about an approval:
+    /// `approval_refused`, `approval_offline` or `approval_no_answer`
     pub kind: String,
     /// The person it is about, where there is one.
     pub name: Option<String>,

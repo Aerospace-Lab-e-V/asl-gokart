@@ -118,7 +118,7 @@ jobs:
                   version: 0.13.0
 
             - name: Install cargo-zigbuild
-              run: cargo install --locked cargo-zigbuild@0.23.4
+              run: cargo install --locked cargo-zigbuild@0.25.1
 
             - name: Lint and test
               if: matrix.arch == 'x64'

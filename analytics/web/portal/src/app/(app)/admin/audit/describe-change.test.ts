@@ -15,6 +15,13 @@ it("says which key was linked where", () => {
     expect(describeChange("key.unlink", key)).toBe("Key unlinked: Blue chip (…7280)");
 });
 
+it("says what was approved with a key", () => {
+    const details = { action: "ENGINEERING_MODE", kart: "kart-01", request: "0190" };
+    expect(describeChange("kart.approve", details)).toBe(
+        "Approved engineering mode on kart-01 with their key"
+    );
+});
+
 it("shows actions it doesn't know", () => {
     expect(describeChange("kart.paint", { colour: "blue" })).toBe('kart.paint {"colour":"blue"}');
 });

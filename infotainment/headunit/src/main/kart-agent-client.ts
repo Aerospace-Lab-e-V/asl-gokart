@@ -4,6 +4,8 @@ import {
     ConfigPatch,
     ConfigReply,
     ConfigReplySchema,
+    DriverStatus,
+    DriverStatusSchema,
     Enrollment,
     EnrollmentSchema,
 } from "@/services/kart-agent/schema";
@@ -80,6 +82,21 @@ export async function startEnrollment(requestedId?: string): Promise<Enrollment>
 /** Signs the driver out; the agent refuses while the kart moves. */
 export async function signOutDriver(): Promise<void> {
     await request("/v1/driver", { method: "DELETE" });
+}
+
+/** Until someone taps a key, or for a minute, a tap approves `action` instead of signing in. */
+export async function askApproval(action: "engineering_mode"): Promise<DriverStatus> {
+    return DriverStatusSchema.parse(
+        await request("/v1/driver/approval", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action }),
+        })
+    );
+}
+
+export async function closeApproval(): Promise<void> {
+    await request("/v1/driver/approval", { method: "DELETE" });
 }
 
 /** Cancels a pending enrollment request. */

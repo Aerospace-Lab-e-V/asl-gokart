@@ -22,7 +22,7 @@ use kart_agent::{
     config::{self, Sources},
     driver,
     identity::Enrollment,
-    status::Shared,
+    status::{ApprovalStatus, DriverStatus, Shared},
     stream::{KeyTap, Tap},
 };
 use serde_json::{Value, json};
@@ -59,8 +59,21 @@ fn setup_stream(
     let (driver, mut inputs) = mpsc::channel(4);
     tokio::spawn(async move {
         while let Some(input) = inputs.recv().await {
-            if let driver::Input::SignOut(reply) = input {
-                let _ = reply.send(Err(driver::SignOutError::Moving));
+            match input {
+                driver::Input::SignOut(reply) => {
+                    let _ = reply.send(Err(driver::SignOutError::Moving));
+                }
+                driver::Input::Approval(action, reply) => {
+                    let approval = action.map(|_| ApprovalStatus {
+                        state: "waiting_for_key".into(),
+                        ..Default::default()
+                    });
+                    let _ = reply.send(DriverStatus {
+                        approval,
+                        ..Default::default()
+                    });
+                }
+                _ => {}
             }
         }
     });
@@ -133,6 +146,22 @@ async fn signing_out_while_driving_is_refused_with_a_reason() {
     let (status, body) = call_at(&app, "DELETE", "/v1/driver", HOST, None).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["error"], "stop the kart first");
+}
+
+#[tokio::test]
+async fn the_headunit_opens_and_closes_an_approval_prompt() {
+    let (app, _) = setup("approval");
+    let uri = "/v1/driver/approval";
+    let body = Some(json!({ "action": "engineering_mode" }));
+    let (status, body) = call_at(&app, "POST", uri, HOST, body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["approval"]["state"], "waiting_for_key");
+    let (status, body) = call_at(&app, "DELETE", uri, HOST, None).await;
+    assert_eq!((status, &body["approval"]), (StatusCode::OK, &Value::Null));
+
+    let unknown = Some(json!({ "action": "ludicrous_mode" }));
+    let (status, _) = call_at(&app, "POST", uri, HOST, unknown).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]
