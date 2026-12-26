@@ -3,6 +3,7 @@ import { z } from "zod";
 import { refusable } from "~/server/api/refusable";
 import { adminProcedure, createTRPCRouter } from "~/server/api/trpc";
 import { revokeBrokerLogins } from "~/server/live/broker-logins";
+import { listServices } from "~/server/services/versions";
 import { listAuditLog, listUsers, setActive, setRoles } from "~/server/users/service";
 
 const PAGE_SIZE = 50;
@@ -22,6 +23,8 @@ export const adminRouter = createTRPCRouter({
             await refusable(setActive(ctx.db, ctx.viewer.id, input.userId, input.active));
             if (!input.active) await revokeBrokerLogins(input.userId);
         }),
+
+    services: adminProcedure.query(({ ctx }) => listServices(ctx.db)),
 
     auditLog: adminProcedure
         .input(z.object({ cursor: z.number().int().optional() }))

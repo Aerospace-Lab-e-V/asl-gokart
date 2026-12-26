@@ -64,6 +64,9 @@ jobs:
               with:
                   context: analytics
                   file: analytics/${{ matrix.dockerfile }}
+                  build-args: |
+                      APP_VERSION=${{ steps.meta.outputs.version }}
+                      APP_COMMIT=${{ github.sha }}
                   platforms: linux/amd64
                   push: true
                   tags: ${{ steps.meta.outputs.tags }}

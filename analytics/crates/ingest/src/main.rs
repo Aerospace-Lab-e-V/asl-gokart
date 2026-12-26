@@ -12,7 +12,7 @@ use clap::Parser;
 use prost::Message;
 use rumqttc::{AsyncClient, Event, EventLoop, MqttOptions, Packet, Publish, QoS};
 use sqlx::PgPool;
-use sqlx::postgres::PgPoolOptions;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use telemetry_schema::timing::v1::LapCrossing;
 use telemetry_schema::v1::Status;
 use tokio::sync::mpsc;
@@ -55,10 +55,20 @@ async fn main() -> Result<()> {
         .init();
     let args = Args::parse();
 
+    let db_options = args
+        .database_url
+        .parse::<PgConnectOptions>()
+        .context("parsing DATABASE_URL")?
+        .application_name(&application_name(
+            &std::env::var("APP_VERSION").unwrap_or_default(),
+            &std::env::var("APP_COMMIT").unwrap_or_default(),
+        ));
     let pool = PgPoolOptions::new()
+        // Always one, also without karts: the portal sees by it that ingest runs.
+        .min_connections(1)
         .max_connections(5)
         .acquire_timeout(Duration::from_secs(10))
-        .connect(&args.database_url)
+        .connect_with(db_options)
         .await
         .context("connecting to database")?;
     db::migrate(&pool).await?;
@@ -94,6 +104,14 @@ async fn main() -> Result<()> {
     live_writer.abort();
     event_writer.abort();
     Ok(())
+}
+
+/// `kart-ingest/<version>/<commit>`, read by the portal's page for admins
+/// (web/portal/src/lib/build.ts). Postgres cuts names off at 63 bytes, hence the short commit.
+fn application_name(version: &str, commit: &str) -> String {
+    let version = if version.is_empty() { "dev" } else { version };
+    let commit: String = commit.chars().take(12).collect();
+    format!("kart-ingest/{version}/{commit}")
 }
 
 struct Queues {
@@ -262,6 +280,16 @@ mod tests {
         assert!(is_live("kart/kart-01/live"));
         assert!(!is_live("kart/kart-01/status"));
         assert!(!is_live("kart/kart-01/laps"));
+    }
+
+    #[test]
+    fn the_portal_can_read_the_version_from_the_application_name() {
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        assert_eq!(
+            application_name("0.6.0-rc.1", commit),
+            "kart-ingest/0.6.0-rc.1/0123456789ab"
+        );
+        assert_eq!(application_name("", ""), "kart-ingest/dev/");
     }
 
     #[test]
