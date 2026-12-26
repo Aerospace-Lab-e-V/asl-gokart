@@ -60,8 +60,12 @@ export const CH = {
     },
     updater: {
         getReleases: "updater:get-releases",
+        /** invoke(tag); resolves once it has started */
         install: "updater:install",
-        progress: "updater:progress",
+        /** invoke -> UpdateRun | null */
+        getRun: "updater:get-run",
+        /** push UpdateRun */
+        run: "updater:run",
         relaunch: "updater:relaunch",
     },
     agent: {

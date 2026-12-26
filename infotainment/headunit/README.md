@@ -95,7 +95,7 @@ Then choose `eth0` in Settings > Network interface.
 
 ### Updater
 
-The updater runs `sudo dpkg -i` and needs passwordless sudo for it, set up by hand on the Pi (`sudo visudo -f /etc/sudoers.d/headunit`):
+The updater runs `sudo -n dpkg -i` and needs passwordless sudo for it, set up by hand on the Pi (`sudo visudo -f /etc/sudoers.d/headunit`). It checks that before it downloads anything:
 
 ```
 <kart-user> ALL=(root) NOPASSWD: /usr/bin/dpkg -i /tmp/headunit-update/*

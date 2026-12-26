@@ -8,17 +8,22 @@ export interface AppRelease {
     isPrerelease: boolean;
 }
 
-export interface UpdateProgress {
-    percent: number;
-    bytesDownloaded: number;
-    totalBytes: number;
+export enum UpdateStep {
+    Check,
+    Download,
+    Install,
+    /** Installed; the new version runs after a restart. */
+    Done,
 }
 
-export enum UpdatePhase {
-    Idle = "Idle",
-    Confirming = "Confirming",
-    Downloading = "Downloading",
-    Installing = "Installing",
-    Success = "Success",
-    Error = "Error",
+/** An update as main reports it at every change. */
+export interface UpdateRun {
+    tag: string;
+    /** The step in progress, or the failed one with `error`. */
+    step: UpdateStep;
+    /** While downloading, and only if the server said how large the file is. */
+    percent?: number;
+    downloadedBytes?: number;
+    totalBytes?: number;
+    error?: string;
 }

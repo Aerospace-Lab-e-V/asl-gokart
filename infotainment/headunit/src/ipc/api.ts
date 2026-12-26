@@ -5,7 +5,7 @@ import type { Command, CommandResult } from "@/domain/commands";
 import type { NetworkGateStatus } from "@/helpers/ipc/network-gate";
 import type { ResolvedInterface } from "@/helpers/ipc/hardware/network-config";
 import type { EcuId, EcuStatusMap, FirmwareRelease, FlashHistory, OtaProgress } from "@/data/ecu/ecu-types";
-import type { AppRelease, UpdateProgress } from "@/data/updater/updater-types";
+import type { AppRelease, UpdateRun } from "@/data/updater/updater-types";
 import type { AgentState, ConfigPatch, ConfigReply, Enrollment, KeyTap } from "@/services/kart-agent/schema";
 import type { MapPacksState } from "@/data/map-packs";
 import type { LogLevel } from "@/lib/logger";
@@ -87,9 +87,11 @@ export const api = {
     },
     updater: {
         getReleases: call<AppRelease[]>(CH.updater.getReleases),
-        /** Main resolves URL and asset from the tag. */
+        /** Main resolves URL and asset from the tag. Resolves once started; `onRun` reports the rest, failures too. */
         install: call<void, [tag: string]>(CH.updater.install),
-        onProgress: listen<UpdateProgress>(CH.updater.progress),
+        /** The update in progress, or installed and waiting for the restart. */
+        getRun: call<UpdateRun | null>(CH.updater.getRun),
+        onRun: listen<UpdateRun>(CH.updater.run),
         relaunch: call<void>(CH.updater.relaunch),
     },
     agent: {
