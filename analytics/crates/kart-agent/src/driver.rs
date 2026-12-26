@@ -19,6 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use base64::{Engine as _, prelude::BASE64_STANDARD as BASE64};
 use kart_mqtt::Message;
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
@@ -529,6 +530,9 @@ fn driver_info(driver: telemetry_schema::commands::v1::Driver) -> DriverInfo {
         user_id: driver.user_id,
         name: driver.name,
         roles,
+        picture: (!driver.picture.is_empty())
+            .then(|| format!("data:image/jpeg;base64,{}", BASE64.encode(&driver.picture))),
+        color: driver.color,
     }
 }
 
@@ -823,6 +827,8 @@ mod tests {
                 user_id: format!("id-{name}"),
                 name: name.into(),
                 roles: vec![Role::Driver as i32, Role::Admin as i32],
+                color: "#0369a1".into(),
+                ..Default::default()
             });
             self.m.profile(
                 Profile {
@@ -863,6 +869,22 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_is_ready_to_show() {
+        let info = driver_info(Driver {
+            picture: vec![0xff, 0xd8, 0xff],
+            ..Default::default()
+        });
+        assert_eq!(info.picture.as_deref(), Some("data:image/jpeg;base64,/9j/"));
+    }
+
+    #[test]
+    fn a_sign_in_stored_before_there_were_pictures_still_counts() {
+        let old = r#"{"user_id":"u-1","name":"Ada","roles":["DRIVER"]}"#;
+        let info: DriverInfo = serde_json::from_str(old).unwrap();
+        assert_eq!((info.name.as_str(), info.picture), ("Ada", None));
+    }
+
+    #[test]
     fn a_driver_is_signed_in_once_the_profile_arrives() {
         let mut r = Rig::new();
         let id = r.tap(ADA);
@@ -873,7 +895,9 @@ mod tests {
         assert!(matches!(&out[0], Output::Ack(a) if a.sign_in_id == id));
         let status = r.m.status();
         assert_eq!(status.state, "signed_in");
-        assert_eq!(status.driver.unwrap().roles, ["DRIVER", "ADMIN"]);
+        let driver = status.driver.unwrap();
+        assert_eq!(driver.roles, ["DRIVER", "ADMIN"]);
+        assert_eq!((driver.picture, driver.color.as_str()), (None, "#0369a1"));
         assert_eq!(r.notice(), "signed_in");
     }
 

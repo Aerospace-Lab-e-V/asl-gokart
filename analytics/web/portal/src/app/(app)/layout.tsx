@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { Avatar } from "~/components/avatar";
 import { requireViewer } from "~/server/auth/viewer";
 
 import { SignOutButton } from "./sign-out-button";
@@ -36,7 +37,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                         )}
                     </nav>
                     <div className="ml-auto flex items-center gap-3 text-sm">
-                        <span>{viewer.name}</span>
+                        <Link
+                            href={`/drivers/${viewer.id}`}
+                            className="inline-flex items-center gap-2 hover:underline"
+                        >
+                            <Avatar
+                                userId={viewer.id}
+                                name={viewer.name}
+                                picture={viewer.picture}
+                            />
+                            {viewer.name}
+                        </Link>
                         <ThemeToggle />
                         <SignOutButton />
                     </div>

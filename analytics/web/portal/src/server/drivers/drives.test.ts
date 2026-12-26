@@ -67,7 +67,7 @@ describe("signing in", () => {
         await request(1, ADA_KEY);
         expect(await kartDriver(db, "kart-01")).toEqual({
             signInId: signInId(1),
-            driver: { userId: "ada", name: "Ada", roles: ["DRIVER", "ADMIN"] },
+            driver: { userId: "ada", name: "Ada", roles: ["DRIVER", "ADMIN"], picture: null },
         });
         expect(await listDrives(db, { limit: 10 })).toEqual([]);
 

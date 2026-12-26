@@ -15,6 +15,13 @@
       "when": 1797994624206,
       "tag": "0001_driver_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798306717515,
+      "tag": "0002_profiles",
+      "breakpoints": true
     }
   ]
 }

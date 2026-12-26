@@ -45,6 +45,6 @@ export function startBridge(): () => void {
 /** Confirms at once that the key was read; what comes of it replaces this toast (same id, driver-notices.ts). */
 export function showKeyTap({ usable }: KeyTap): void {
     setDismissedLinkCode(null);
-    if (usable) toast.success("Key read", { id: "key-tap", description: undefined });
-    else toast.warning("This key can't be used", { id: "key-tap", description: "Phones and some cards have no fixed ID" });
+    if (usable) toast.success("Key read", { id: "key-tap", description: undefined, icon: undefined });
+    else toast.warning("This key can't be used", { id: "key-tap", description: "Phones and some cards have no fixed ID", icon: undefined });
 }

@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 
+import { DriveTable } from "~/components/drive-table";
 import { requireViewer } from "~/server/auth/viewer";
 import { api, HydrateClient } from "~/trpc/server";
-
-import { DriveTable } from "./drive-table";
 
 export const metadata: Metadata = { title: "Drives" };
 

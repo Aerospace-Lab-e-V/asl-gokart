@@ -38,11 +38,22 @@ export const EnrollmentSchema = z.object({
 
 export type Enrollment = z.infer<typeof EnrollmentSchema>;
 
+export const DriverInfoSchema = z.object({
+    name: z.string(),
+    roles: z.array(z.string()),
+    /** A small JPEG as a data: URL; without one, the initials are shown. Missing from older agents. */
+    picture: z.string().nullish(),
+    /** Behind the initials, #rrggbb. */
+    color: z.string().optional(),
+});
+
+export type DriverInfo = z.infer<typeof DriverInfoSchema>;
+
 /** Who drives the kart (analytics/crates/kart-agent/src/driver.rs). */
 export const DriverStatusSchema = z.object({
     /** guest, signing_in (waiting for the server) or signed_in */
     state: z.string(),
-    driver: z.object({ name: z.string(), roles: z.array(z.string()) }).nullable(),
+    driver: DriverInfoSchema.nullable(),
     /** Start of the sign-in, µs since the Unix epoch. */
     since_us: z.number().nullable(),
     /** The last tapped key belongs to nobody yet: where its owner links it. */

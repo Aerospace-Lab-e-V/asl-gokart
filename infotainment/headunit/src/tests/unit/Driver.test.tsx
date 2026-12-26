@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import React from "react";
 import { toast } from "sonner";
+import { DriverAvatar } from "@/components/driver/driver-avatar";
 import { DriverSection } from "@/components/driver/driver-section";
 import { EngineeringChoice } from "@/components/driver/engineering-choice";
 import { LinkKeyDialog } from "@/components/driver/link-key-dialog";
@@ -36,6 +37,27 @@ test("the header names the driver, and nobody for agents without sign-in", () =>
     expect(driverLabel({} as AgentStatus)).toBeNull();
     expect(driverLabel(status())).toBe("Guest");
     expect(driverLabel(status({ state: "signed_in", driver: ADA }))).toBe("Ada");
+});
+
+test("shows the picture, or else initials in the driver's colour", () => {
+    const { container, rerender } = render(<DriverAvatar driver={{ ...ADA, name: "Ada von Example", picture: null, color: "#0369a1" }} />);
+    expect(screen.getByText("AE")).toHaveStyle({ backgroundColor: "#0369a1" });
+    rerender(<DriverAvatar driver={{ ...ADA, picture: "data:image/jpeg;base64,/9j/" }} />);
+    expect(container.querySelector("img")).toHaveAttribute("src", "data:image/jpeg;base64,/9j/");
+    expect(container).toHaveTextContent("");
+    // Agents from before there were pictures.
+    rerender(<DriverAvatar driver={ADA} />);
+    expect(screen.getByText("A")).toBeInTheDocument();
+});
+
+test("the picture is on the sign-in notice only", () => {
+    const news = driverNews();
+    news(status());
+    news(status({ state: "signed_in", driver: ADA, notice: { kind: "signed_in", name: "Ada", t_us: 1 } }));
+    expect(toast.success).toHaveBeenLastCalledWith("Signed in: Ada", expect.objectContaining({ icon: expect.anything() }));
+    news(status({ notice: { kind: "signed_out", name: "Ada", t_us: 2 } }));
+    // Explicitly none: the toast has the same id, and sonner would keep the picture.
+    expect(jest.mocked(toast.info).mock.lastCall?.[1]).toHaveProperty("icon", undefined);
 });
 
 test("each notice is shown once, and not one from before the start", () => {

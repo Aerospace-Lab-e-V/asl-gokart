@@ -1,6 +1,8 @@
+import { createElement } from "react";
 import { toast } from "sonner";
+import { DriverAvatar } from "@/components/driver/driver-avatar";
 import { setEngineeringOffer } from "@/stores/session";
-import type { AgentStatus, DriverNotice } from "@/services/kart-agent/schema";
+import type { AgentStatus, DriverInfo, DriverNotice } from "@/services/kart-agent/schema";
 
 /** The driver's name for the header; null for agents that cannot sign drivers in. */
 export function driverLabel(status: AgentStatus | null): string | null {
@@ -28,10 +30,12 @@ const NOTICES: Record<string, (name: string) => { level: "success" | "info" | "w
     moving: () => ({ level: "warning", title: "Stop the kart first", description: "Drivers only change at standstill" }),
 };
 
-function show({ kind, name }: DriverNotice): void {
+function show({ kind, name }: DriverNotice, driver: DriverInfo | null): void {
     // Kinds this headunit does not know yet are left out; the header still shows who drives.
     const notice = NOTICES[kind]?.(name ?? "");
-    if (notice) toast[notice.level](notice.title, { id: ID, description: notice.description });
+    // Sonner keeps what the toast before it had, unless it is overwritten.
+    const icon = kind === "signed_in" && driver ? createElement(DriverAvatar, { driver, className: "h-12 w-12 text-lg" }) : undefined;
+    if (notice) toast[notice.level](notice.title, { id: ID, description: notice.description, icon });
 }
 
 /** Shows each notice once. The first status after a start may carry an old one, which is not news. */
@@ -43,7 +47,7 @@ export function driverNews(): (status: AgentStatus | null) => void {
         const isNews = seen !== undefined && notice !== null && notice.t_us !== seen;
         seen = notice?.t_us ?? null;
         if (!isNews) return;
-        show(notice);
+        show(notice, driver);
         if (notice.kind === "signed_in" && driver?.roles.includes("ENGINEER")) setEngineeringOffer(since_us);
     };
 }

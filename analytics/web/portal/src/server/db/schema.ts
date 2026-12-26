@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
     bigint,
     boolean,
+    customType,
     index,
     jsonb,
     pgSchema,
@@ -17,6 +18,7 @@ export const portal = pgSchema("portal");
 export const role = portal.enum("role", ["DRIVER", "ENGINEER", "ADMIN"]);
 export type Role = (typeof role.enumValues)[number];
 
+const bytes = customType<{ data: Uint8Array }>({ dataType: () => "bytea" });
 const time = (name: string) => timestamp(name, { withTimezone: true });
 
 /** `name` and `email` come from the lab account and are refreshed at every sign-in. */
@@ -34,6 +36,21 @@ export const user = portal.table("user", {
         .notNull()
         .default(sql`'{DRIVER}'`),
     deactivatedAt: time("deactivated_at"),
+    /** Chosen by the driver; shown on their page next to the real name. */
+    nickname: text("nickname"),
+});
+
+/** In a table of its own, so that nobody loads pictures by accident. */
+export const profilePicture = portal.table("profile_picture", {
+    userId: text("user_id")
+        .primaryKey()
+        .references(() => user.id, { onDelete: "cascade" }),
+    /** Changes with the picture; browsers keep each version forever. */
+    version: uuid("version").notNull(),
+    /** For the portal. */
+    webp: bytes("webp").notNull(),
+    /** For the headunit, see `Driver.picture` in commands.proto. */
+    kartJpeg: bytes("kart_jpeg").notNull(),
 });
 
 export const session = portal.table(
