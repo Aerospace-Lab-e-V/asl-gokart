@@ -22,6 +22,14 @@ it("says what was approved with a key", () => {
     );
 });
 
+it("says what changed in a profile", () => {
+    const change = (from: string | null, to: string | null) =>
+        describeChange("profile.nickname", { from, to });
+    expect(change(null, "Countess")).toBe("Nickname: none → Countess");
+    expect(change("Countess", null)).toBe("Nickname: Countess → none");
+    expect(describeChange("profile.picture", {})).toBe("Picture changed");
+});
+
 it("shows actions it doesn't know", () => {
     expect(describeChange("kart.paint", { colour: "blue" })).toBe('kart.paint {"colour":"blue"}');
 });

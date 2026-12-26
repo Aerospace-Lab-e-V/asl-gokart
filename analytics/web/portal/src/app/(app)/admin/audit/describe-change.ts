@@ -4,6 +4,7 @@ import { ROLE_LABELS } from "~/components/role-badges";
 
 const roles = z.array(z.enum(["DRIVER", "ENGINEER", "ADMIN"]));
 const keyChange = z.object({ name: z.string(), key: z.string(), kart: z.string().optional() });
+const nicknames = z.object({ from: z.string().nullable(), to: z.string().nullable() });
 const approval = z.object({ action: z.literal("ENGINEERING_MODE"), kart: z.string() });
 const roleChange = z.object({ from: roles, to: roles });
 
@@ -31,6 +32,16 @@ export function describeChange(action: string, details: unknown): string {
             const what = action === "key.link" ? "linked" : "unlinked";
             return `Key ${what}: ${name} (${key})${kart ? `, tapped on ${kart}` : ""}`;
         }
+        case "profile.nickname": {
+            const change = nicknames.safeParse(details);
+            if (!change.success) break;
+            const { from, to } = change.data;
+            return `Nickname: ${from ?? "none"} → ${to ?? "none"}`;
+        }
+        case "profile.picture":
+            return "Picture changed";
+        case "profile.picture_removed":
+            return "Picture removed";
         case "kart.approve": {
             const approved = approval.safeParse(details);
             if (!approved.success) break;

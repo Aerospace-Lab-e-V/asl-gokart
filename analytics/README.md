@@ -293,7 +293,7 @@ The ECU firmware accepts 4 subscribers per event.
 Subscribes to live and backfill topics and writes to TimescaleDB. Inserts are idempotent on `(session_id, seq)`, so live data and backfill can overlap safely and gaps fill in automatically. Lap crossings from `kart/+/laps` go to `lap_crossings`, idempotent on `crossing_id`.
 
 ### Portal (in progress)
-**So far:** sign-in with the lab SSO, users and roles, deactivating users, audit log, the live view (next section), linking keys, signing in on the kart, and the list of drives with their laps. Limits, stats and the accident log are planned.
+**So far:** sign-in with the lab SSO, users and roles, deactivating users, audit log, the live view (next section), linking keys, signing in on the kart, the list of drives with their laps, and a page for every driver with their picture, nickname and drives. Limits, stats and the accident log are planned.
 
 It runs as two processes from one image. The **web app** serves the pages and writes to the database. The **worker** (`src/worker`, `node worker.mjs`) holds the connection to the broker: it answers sign-ins and approvals with a key, and keeps each kart's current driver as a retained profile. The web app wakes it with Postgres `NOTIFY`, and it publishes everything again after a restart or a lost connection, so neither side depends on the other running.
 
@@ -370,7 +370,7 @@ Historical dashboards, track maps (Geomap) and speed-vs-distance overlays (XY ch
 | `kart/{id}/cmd/ack` | kart → cloud | 1 | the kart has applied a profile, with the time |
 | `kart/{id}/driver` | kart → cloud | 1 | driver sign-in request, sign-out with its reason, request to approve an action with a key (`commands.proto`, like the next two) |
 | `kart/{id}/driver/result` | cloud → kart | 1 | why a sign-in failed, with the link code for an unknown key; that a key was linked; whether a key may approve an action |
-| `kart/{id}/profile` | cloud → kart | 1, retained | signed-in driver's profile (name and roles; limits and picture later) |
+| `kart/{id}/profile` | cloud → kart | 1, retained | signed-in driver's profile (name, roles and a small picture; limits later) |
 
 Only the portal's worker may publish to `cmd`, `driver/result` and `profile`. Karts and timing devices connect over `wss://` through the lab's border Nginx, which only lets clients with a certificate from our device CA through. Each device then logs in to the broker as its own user, and the ACLs check that user, so a kart can only use its own topics ([ADR-0004](docs/adr/0004-device-access-to-the-broker.md)). The timing device may only publish to `laps`. Browser clients (the portal's live view) connect through the WebSocket listener and may only subscribe to `live`, `status` and `laps`.
 

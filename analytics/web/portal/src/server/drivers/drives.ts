@@ -1,7 +1,14 @@
 import { and, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 
 import type { Db, Tx } from "~/server/db";
-import { drive, driverKey, user, type DriveEnd, type Role } from "~/server/db/schema";
+import {
+    drive,
+    driverKey,
+    profilePicture,
+    user,
+    type DriveEnd,
+    type Role,
+} from "~/server/db/schema";
 
 import { issueLinkCode, type LinkCode } from "./link-codes";
 import { notifyWorker } from "./notify";
@@ -54,7 +61,7 @@ export async function requestSignIn(
 export interface KartDriver {
     signInId: string;
     /** `null`: this sign-in has ended, and the kart has not confirmed it yet. */
-    driver: { userId: string; name: string; roles: Role[] } | null;
+    driver: { userId: string; name: string; roles: Role[]; picture: Uint8Array | null } | null;
 }
 
 /** What the kart has to know; `null` when there is nothing to tell it. */
@@ -66,9 +73,11 @@ export async function kartDriver(db: Db, kartId: string): Promise<KartDriver | n
             userId: user.id,
             name: user.name,
             roles: user.roles,
+            picture: profilePicture.kartJpeg,
         })
         .from(drive)
         .innerJoin(user, eq(user.id, drive.userId))
+        .leftJoin(profilePicture, eq(profilePicture.userId, drive.userId))
         .where(and(eq(drive.kartId, kartId), eq(drive.closed, false)))
         .orderBy(desc(drive.requestedAt))
         .limit(1);
@@ -180,7 +189,7 @@ async function endDrives(tx: Tx, which: ReturnType<typeof and>, reason: DriveEnd
     for (const { kartId } of ended) await notifyWorker(tx, { type: "driver", kartId });
 }
 
-/** The kart shows the user's name and roles: publish them again after a change. */
+/** The kart shows the user's name and picture, and acts on their roles: publish them again after a change. */
 export async function refreshKartsOf(tx: Tx, userId: string): Promise<void> {
     const karts = await tx
         .selectDistinct({ kartId: drive.kartId })
@@ -191,7 +200,10 @@ export async function refreshKartsOf(tx: Tx, userId: string): Promise<void> {
 
 export interface DriveSummary {
     id: string;
+    driverId: string;
     driver: string;
+    /** Version of the driver's picture. */
+    picture: string | null;
     kartId: string;
     startedAt: Date;
     /** `null`: still driving. */
@@ -203,11 +215,11 @@ export interface DriveSummary {
 /** Newest first; `before` is the start of the last drive of the previous page. */
 export async function listDrives(
     db: Db,
-    { before, limit }: { before?: Date; limit: number }
+    { before, userId, limit }: { before?: Date; userId?: string; limit: number }
 ): Promise<DriveSummary[]> {
     // A kart that is off cannot report the end; its last sign of life is the end then.
     const result = (await db.execute(sql`
-        SELECT d.id, u.name AS driver, d.kart_id,
+        SELECT d.id, d.user_id, u.name AS driver, p.version AS picture, d.kart_id,
                (extract(epoch FROM d.started_at) * 1000)::float8 AS started_ms,
                (extract(epoch FROM d.over_at) * 1000)::float8 AS ended_ms,
                count(l.crossing_id)::int AS laps,
@@ -220,21 +232,25 @@ export async function listDrives(
             WHERE d.started_at IS NOT NULL
               AND (${before?.toISOString() ?? null}::timestamptz IS NULL
                    OR d.started_at < ${before?.toISOString() ?? null}::timestamptz)
+              AND (${userId ?? null}::text IS NULL OR d.user_id = ${userId ?? null})
             ORDER BY d.started_at DESC
             LIMIT ${limit}
         ) d
         JOIN portal."user" u ON u.id = d.user_id
+        LEFT JOIN portal.profile_picture p ON p.user_id = d.user_id
         -- Whole laps only: one during which the driver changed belongs to nobody.
         LEFT JOIN public.laps l ON l.kart_id = d.kart_id
              AND l.started_at >= d.started_at
              AND l.ended_at <= coalesce(d.over_at, now())
-        GROUP BY d.id, u.name, d.kart_id, d.started_at, d.over_at
+        GROUP BY d.id, d.user_id, u.name, p.version, d.kart_id, d.started_at, d.over_at
         ORDER BY d.started_at DESC`)) as DriveRow[] | { rows: DriveRow[] };
     // postgres.js returns the rows, PGlite (tests) an object around them.
     const rows = Array.isArray(result) ? result : result.rows;
     return rows.map((row) => ({
         id: row.id,
+        driverId: row.user_id,
         driver: row.driver,
+        picture: row.picture,
         kartId: row.kart_id,
         startedAt: new Date(row.started_ms),
         endedAt: row.ended_ms === null ? null : new Date(row.ended_ms),
@@ -245,7 +261,9 @@ export async function listDrives(
 
 interface DriveRow {
     id: string;
+    user_id: string;
     driver: string;
+    picture: string | null;
     kart_id: string;
     started_ms: number;
     ended_ms: number | null;

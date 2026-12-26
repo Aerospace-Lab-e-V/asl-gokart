@@ -1,13 +1,14 @@
 # ADR-0003: Driver profiles and remote vehicle limits
 
 ## Status
-Accepted. Signing in, linking keys, attributing drives and engineering mode are built; the messages for limits are still
-a draft.
+Accepted. Signing in, linking keys, attributing drives, engineering mode, nicknames and pictures are built; the messages
+for limits are still a draft.
 
 ## Date
 2026-11-25, rewritten 2026-12-18 (sign-in by RFID key, linking keys, roles, profile contents, online portal), updated
 2026-12-22 (temporary guest limit, permission prompts on the headunit, who sees what, portal first), 2026-12-23
-(messages for signing in) and 2026-12-26 (what engineering mode means for a drive, and when it ends)
+(messages for signing in) and 2026-12-26 (what engineering mode means for a drive, and when it ends; where nickname and
+picture are shown)
 
 ## Context
 The pit crew wants to adapt a kart to its driver from the pit lane: lower the speed limit for an inexperienced driver,
@@ -182,6 +183,11 @@ name.
 | Profile picture; without one, the initials from the lab account on a random colour | The driver | Online |
 | Last used system settings: drive page style, drive mode, lighting | Remembered automatically | Only on the headunit |
 
+- **The real name is shown everywhere**, on the kart as well. The nickname is only on the driver's own page.
+- **The picture is shown wherever the portal names a driver, and on the kart.** The server draws uploaded pictures anew
+  in two sizes and keeps nothing else of the file, such as where a photo was taken. The kart gets 128 x 128 pixels and
+  at most 6 KiB: kart-agent drops its connection on messages above 10 KiB, and since the profile is retained, a bigger
+  one would keep the kart offline.
 - **The headunit shows the maximum speed as a traffic sign:** a speed limit sign, or the "no limit" sign. "No limit"
   only means that the profile sets none. The kart's own hard bounds always apply.
 - **System settings are restored at the next sign-in on the same kart.** They never leave the headunit. The first
@@ -229,7 +235,7 @@ While the kart is moving, the effective limit never jumps:
 | `kart/{id}/driver` | kart → cloud | 1 | sign-in request with the key's identifier, sign-out with its time and reason, request to approve an action with a key; later also changes of the guest limit |
 | `kart/{id}/driver/result` | cloud → kart | 1 | answer to a sign-in that fails (unknown key with its link code, or deactivated user), that a key was linked, and whether a key may approve an action |
 | `kart/{id}/cmd` | cloud → kart | 1, expires | planned: temporary guest limit set in the portal |
-| `kart/{id}/profile` | cloud → kart | 1, retained | the signed-in driver's effective profile (roles and name, later limits and picture); without a driver when that sign-in has ended |
+| `kart/{id}/profile` | cloud → kart | 1, retained | the signed-in driver's effective profile (roles, name and a small picture, later limits); without a driver when that sign-in has ended |
 
 The kart acknowledges each applied profile and guest limit on `kart/{id}/cmd/ack`. The portal reports a change as
 applied only after the ack. Only its worker may publish to `profile`, `driver/result` and `cmd`. The messages are

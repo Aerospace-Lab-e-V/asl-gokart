@@ -15,10 +15,13 @@ import type { Db } from "~/server/db";
 import { auditLog, driverKey, user } from "~/server/db/schema";
 import { createTestDb, resetPeople } from "~/server/db/test-db";
 import { listDrives } from "~/server/drivers/drives";
+import { KART_MAX_BYTES } from "~/server/drivers/picture";
+import { setPicture } from "~/server/drivers/profile";
 
 import { Karts } from "./karts";
 
 vi.mock("~/server/db", () => ({}));
+vi.mock("server-only", () => ({}));
 
 const KEY = "04789B0A927280";
 const SESSION = "01900000-0000-7000-8000-0000000000aa";
@@ -67,6 +70,18 @@ describe("a tap", () => {
             signInId: ID,
             driver: { userId: "ada", name: "Ada", roles: [Role.DRIVER, Role.ADMIN] },
         });
+    });
+
+    it("sends the picture along, in a packet that every kart accepts", async () => {
+        await link();
+        const kartJpeg = Buffer.alloc(KART_MAX_BYTES, 0xff);
+        await setPicture(db, "ada", { webp: Buffer.from("portal"), kartJpeg });
+        await tap();
+        const { driver } = fromBinary(ProfileSchema, sent[0]!.payload);
+        expect(Buffer.from(driver!.picture)).toEqual(kartJpeg);
+        expect(driver!.color).toMatch(/^#[0-9a-f]{6}$/);
+        // kart-agent's MQTT client disconnects above 10 KiB, and would do so again and again.
+        expect(sent[0]!.payload.length).toBeLessThan(9 * 1024);
     });
 
     it("of an unknown key is answered with a link to the portal", async () => {

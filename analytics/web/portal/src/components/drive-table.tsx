@@ -1,5 +1,8 @@
 "use client";
 
+import Link from "next/link";
+
+import { Avatar } from "~/components/avatar";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
@@ -16,22 +19,27 @@ import { api } from "~/trpc/react";
 /** Someone may be driving right now. */
 const REFRESH_MS = 10_000;
 
-export function DriveTable() {
+/** Everyone's drives, or one driver's. */
+export function DriveTable({ userId }: { userId?: string }) {
     const [data, query] = api.drives.list.useSuspenseInfiniteQuery(
-        {},
+        { userId },
         { getNextPageParam: (page) => page.nextCursor, refetchInterval: REFRESH_MS }
     );
     const drives = data.pages.flatMap((page) => page.drives);
 
     if (drives.length === 0) {
-        return <p className="text-muted-foreground">Nobody has signed in on a kart yet.</p>;
+        return (
+            <p className="text-muted-foreground">
+                {userId ? "No drives yet." : "Nobody has signed in on a kart yet."}
+            </p>
+        );
     }
     return (
         <div className="space-y-4">
             <Table>
                 <TableHeader>
                     <TableRow>
-                        <TableHead>Driver</TableHead>
+                        {!userId && <TableHead>Driver</TableHead>}
                         <TableHead>Kart</TableHead>
                         <TableHead>Start</TableHead>
                         <TableHead>Duration</TableHead>
@@ -42,7 +50,21 @@ export function DriveTable() {
                 <TableBody>
                     {drives.map((drive) => (
                         <TableRow key={drive.id}>
-                            <TableCell className="font-medium">{drive.driver}</TableCell>
+                            {!userId && (
+                                <TableCell className="font-medium">
+                                    <Link
+                                        href={`/drivers/${drive.driverId}`}
+                                        className="flex w-fit items-center gap-2 underline-offset-4 hover:underline"
+                                    >
+                                        <Avatar
+                                            userId={drive.driverId}
+                                            name={drive.driver}
+                                            picture={drive.picture}
+                                        />
+                                        {drive.driver}
+                                    </Link>
+                                </TableCell>
+                            )}
                             <TableCell>{drive.kartId}</TableCell>
                             {/* The server renders in its own time zone; the browser's wins. */}
                             <TableCell suppressHydrationWarning>

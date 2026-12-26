@@ -11,6 +11,7 @@ import {
     Role as RoleMessage,
     SignOutReason,
 } from "~/gen/commands_pb";
+import { initialsColor } from "~/lib/initials";
 import type { Db } from "~/server/db";
 import type { DriveEnd, Role } from "~/server/db/schema";
 import { approveWithKey, type ApprovableAction } from "~/server/drivers/approvals";
@@ -138,6 +139,8 @@ export class Karts {
                                 userId: current.driver.userId,
                                 name: current.driver.name,
                                 roles: current.driver.roles.map((role) => ROLES[role]),
+                                picture: current.driver.picture ?? undefined,
+                                color: initialsColor(current.driver.userId),
                             }
                           : undefined,
                   })

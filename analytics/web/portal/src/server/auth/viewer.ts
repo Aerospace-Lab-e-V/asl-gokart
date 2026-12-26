@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 
 import { db } from "~/server/db";
-import { user, type Role } from "~/server/db/schema";
+import { profilePicture, user, type Role } from "~/server/db/schema";
 
 import { getAuth } from "./config";
 
@@ -16,6 +16,8 @@ export interface Viewer {
     name: string;
     email: string;
     roles: Role[];
+    /** Version of their picture. */
+    picture: string | null;
 }
 
 /**
@@ -25,9 +27,21 @@ export interface Viewer {
 export async function getViewer(requestHeaders: Headers): Promise<Viewer | null> {
     const session = await getAuth().api.getSession({ headers: requestHeaders });
     if (!session) return null;
-    const [found] = await db.select().from(user).where(eq(user.id, session.user.id));
-    if (!found || found.deactivatedAt) return null;
-    return { id: found.id, name: found.name, email: found.email, roles: found.roles };
+    const [found] = await db
+        .select({
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            roles: user.roles,
+            picture: profilePicture.version,
+            deactivatedAt: user.deactivatedAt,
+        })
+        .from(user)
+        .leftJoin(profilePicture, eq(profilePicture.userId, user.id))
+        .where(eq(user.id, session.user.id));
+    if (!found) return null;
+    const { deactivatedAt, ...viewer } = found;
+    return deactivatedAt ? null : viewer;
 }
 
 const currentViewer = cache(async () => getViewer(await headers()));
