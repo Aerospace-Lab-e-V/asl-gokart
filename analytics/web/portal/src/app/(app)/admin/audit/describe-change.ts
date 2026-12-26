@@ -34,7 +34,7 @@ export function describeChange(action: string, details: unknown): string {
         case "kart.approve": {
             const approved = approval.safeParse(details);
             if (!approved.success) break;
-            return `Opened engineering mode on ${approved.data.kart} with their key`;
+            return `Approved engineering mode on ${approved.data.kart} with their key`;
         }
         case "user.deactivate":
             return "Account deactivated";

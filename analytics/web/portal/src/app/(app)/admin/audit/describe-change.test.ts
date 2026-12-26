@@ -18,7 +18,7 @@ it("says which key was linked where", () => {
 it("says what was approved with a key", () => {
     const details = { action: "ENGINEERING_MODE", kart: "kart-01", request: "0190" };
     expect(describeChange("kart.approve", details)).toBe(
-        "Opened engineering mode on kart-01 with their key"
+        "Approved engineering mode on kart-01 with their key"
     );
 });
 

@@ -1,13 +1,13 @@
 # ADR-0003: Driver profiles and remote vehicle limits
 
 ## Status
-Accepted. Signing in, linking keys and attributing drives are built; the messages for limits and approvals are still a
-draft.
+Accepted. Signing in, linking keys, attributing drives and engineering mode are built; the messages for limits are still
+a draft.
 
 ## Date
 2026-11-25, rewritten 2026-12-18 (sign-in by RFID key, linking keys, roles, profile contents, online portal), updated
-2026-12-22 (temporary guest limit, permission prompts on the headunit, who sees what, portal first) and 2026-12-23
-(messages for signing in)
+2026-12-22 (temporary guest limit, permission prompts on the headunit, who sees what, portal first), 2026-12-23
+(messages for signing in) and 2026-12-26 (what engineering mode means for a drive, and when it ends)
 
 ## Context
 The pit crew wants to adapt a kart to its driver from the pit lane: lower the speed limit for an inexperienced driver,
@@ -101,6 +101,20 @@ someone who has the right to tap their key, like the administrator prompt on Win
 - **The PIN is always offered as well** and approves every action. Without a connection it is the only way, so nothing
   on the kart depends on being online. Use of the PIN is logged, but not tied to a person.
 
+### Engineering mode
+Engineering mode unlocks the engineer settings on the headunit, and nothing else. (Until 2026-12 the headunit called it
+admin mode.)
+
+- **A drive in engineering mode is a normal drive.** The engineer stays signed in as the driver, and their laps and stats
+  count.
+- **A signed-in `ENGINEER` opens it without a prompt:** the headunit asks once after each sign-in whether to just drive or
+  to open engineering mode, and offers it in the settings later.
+- **It ends with whoever is driving**, no matter whether a key or the PIN opened it: when a driver signs in, switches or
+  signs out, when the driver loses the role, and after 10 minutes at standstill. It also ends with a tap on *Lock* and
+  when the headunit restarts.
+- **Exception:** a running welcome show (showroom page) counts as activity. The kart stands still for hours at a booth, and
+  the show may outlast the engineer's automatic sign-out.
+
 ### Linking a key to an account
 Everyone links their own keys, without an approval. It works like device enrollment
 ([ADR-0004](0004-device-access-to-the-broker.md)) and needs the kart to be online:
@@ -143,7 +157,7 @@ user can have more than one role.
 | `ADMIN` | Approves changes to the guest limit; nothing else | Changes the admin-only profile values, the temporary guest limit and roles, links and unlinks any key, deactivates users, approves devices, edits race tracks, logs accidents |
 
 - **`DRIVER` and `ENGINEER` together:** the user chooses at sign-in whether to drive normally or switch to engineering
-  mode.
+  mode, see *Engineering mode*.
 - **The PIN keeps working for now, online and offline.** It unlocks engineering mode without a sign-in, for example when
   the kart has no connection to analytics or an engineer has no key at hand.
 
@@ -212,8 +226,8 @@ While the kart is moving, the effective limit never jumps:
 ### MQTT
 | Topic | Direction | QoS | Content |
 |---|---|---|---|
-| `kart/{id}/driver` | kart → cloud | 1 | sign-in request with the key's identifier, sign-out with its time and reason; later also requests to approve an action and changes of the guest limit |
-| `kart/{id}/driver/result` | cloud → kart | 1 | answer to a sign-in that fails (unknown key with its link code, or deactivated user), and that a key was linked; later also to a request to approve an action |
+| `kart/{id}/driver` | kart → cloud | 1 | sign-in request with the key's identifier, sign-out with its time and reason, request to approve an action with a key; later also changes of the guest limit |
+| `kart/{id}/driver/result` | cloud → kart | 1 | answer to a sign-in that fails (unknown key with its link code, or deactivated user), that a key was linked, and whether a key may approve an action |
 | `kart/{id}/cmd` | cloud → kart | 1, expires | planned: temporary guest limit set in the portal |
 | `kart/{id}/profile` | cloud → kart | 1, retained | the signed-in driver's effective profile (roles and name, later limits and picture); without a driver when that sign-in has ended |
 
@@ -226,6 +240,8 @@ restart at any time. Counting on every message to arrive exactly once would leav
 
 - The kart gives every sign-in its own ID, and all messages about it carry that ID. A repeated or late message is
   recognised by it.
+- An approval is only for the prompt that is open right now, so nothing about it is repeated. If a message is lost, the
+  headunit says that there was no answer, and the key can be tapped again.
 - The kart acknowledges a profile with the time the sign-in became active. The drive starts at that time.
 - **The kart has the last word on whether a sign-in is active.** Whenever it receives a profile for a sign-in that is
   not active, it answers with a sign-out, with the real time and reason if it still knows them. This covers a sign-out
