@@ -2,6 +2,7 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { z } from "zod";
 
 import {
+    Action,
     DriverEventSchema,
     DriverResultSchema,
     ProfileAckSchema,
@@ -12,6 +13,7 @@ import {
 } from "~/gen/commands_pb";
 import type { Db } from "~/server/db";
 import type { DriveEnd, Role } from "~/server/db/schema";
+import { approveWithKey, type ApprovableAction } from "~/server/drivers/approvals";
 import {
     confirmActive,
     kartDriver,
@@ -96,6 +98,21 @@ export class Karts {
                     },
                 });
             }
+        } else if (event.case === "approvalRequest") {
+            const action = ACTIONS[event.value.action];
+            const approver =
+                action &&
+                (await approveWithKey(this.db, {
+                    requestId: id,
+                    kartId,
+                    keyUid: keyUid.parse(event.value.keyUid),
+                    action,
+                }));
+            console.log(`${kartId}: approval ${approver ? "given" : "refused"}`);
+            await this.answer(kartId, id, {
+                case: "approval",
+                value: { approved: !!approver, name: approver?.name },
+            });
         }
     }
 
@@ -153,6 +170,11 @@ const ENDS: Partial<Record<SignOutReason, DriveEnd>> = {
     [SignOutReason.SWITCHED]: "SWITCHED",
     [SignOutReason.IDLE]: "IDLE",
     [SignOutReason.NOT_ACTIVE]: "POWER_OFF",
+};
+
+/** Anything else, also from a newer kart, is refused. */
+const ACTIONS: Partial<Record<Action, ApprovableAction>> = {
+    [Action.ENGINEERING_MODE]: "ENGINEERING_MODE",
 };
 
 const uuid = z.guid();
