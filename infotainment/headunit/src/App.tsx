@@ -27,6 +27,7 @@ import OfflineMapsPage from "./pages/settings/offline-maps";
 import { setDriveStylePickerOpen, useSession } from "@/stores/session";
 import { EngineeringChoice } from "@/components/driver/engineering-choice";
 import { LinkKeyDialog } from "@/components/driver/link-key-dialog";
+import { StableUpdateDialog } from "@/components/settings/stable-update-dialog";
 import { Toaster } from "@/components/ui/sonner"
 import { ErrorBoundary } from "@/components/shared/error-boundary";
 import { BuildWatermark } from "@/components/shared/build-watermark";
@@ -112,6 +113,7 @@ function MainAppContent() {
                 </div>}
                 <LinkKeyDialog />
                 <EngineeringChoice />
+                <StableUpdateDialog />
                 <Toaster />
             </div>
     );

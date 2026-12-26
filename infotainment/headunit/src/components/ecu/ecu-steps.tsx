@@ -1,6 +1,5 @@
 import React from "react";
-import { AlertTriangle, ArrowRight, Check, CheckCircle2, Loader2, X, XCircle } from "lucide-react";
-import { Progress } from "@/components/ui/progress";
+import { CheckCircle2, Loader2, XCircle } from "lucide-react";
 import {
     RowBadge,
     SettingsRadioRow,
@@ -8,6 +7,7 @@ import {
     Status,
     VersionBadge,
 } from "@/components/settings/settings-list";
+import { StepList, type StepState, UpdateConfirmation } from "@/components/settings/update-steps";
 import { EcuDefinition, EcuPresence, FirmwareRelease } from "@/data/ecu/ecu-types";
 import { formatDate } from "@/lib/releases";
 import { cn } from "@/lib/utils";
@@ -103,35 +103,16 @@ type ConfirmStepProps = {
     lastFlashed: string | undefined;
 };
 
-/** The version change in large type, readable while standing next to the kart. */
 export const ConfirmStep = ({ definition, release, lastFlashed }: ConfirmStepProps) => (
-    <div className="flex flex-1 flex-col justify-center gap-8">
-        <div className="flex flex-col items-center gap-3">
-            <p className="text-muted-foreground text-xl">Flash the {definition.displayName}</p>
-            <div className="flex items-center gap-5 font-mono text-4xl font-semibold">
-                <span className={cn(!lastFlashed && "text-muted-foreground")}>
-                    {lastFlashed ?? "unknown"}
-                </span>
-                <ArrowRight className="text-muted-foreground h-8 w-8" aria-label="to" />
-                <span>{release.tag}</span>
-            </div>
-            <div className="flex gap-3">
-                {release.isPrerelease && (
-                    <RowBadge className="border-yellow-500 text-yellow-500">pre-release</RowBadge>
-                )}
-                <VersionBadge tag={release.tag} currentVersion={lastFlashed} />
-            </div>
-        </div>
-
-        <div className="mx-auto flex max-w-3xl items-start gap-4 rounded-lg border border-yellow-500/40 bg-yellow-500/10 px-5 py-4">
-            <AlertTriangle className="mt-0.5 h-7 w-7 shrink-0 text-yellow-500" />
-            <p className="text-lg">
-                The controller downloads the firmware from the headunit and restarts, so its
-                functions drop out for a few seconds.{" "}
-                <span className="font-semibold">Do not power off the kart while it flashes.</span>
-            </p>
-        </div>
-    </div>
+    <UpdateConfirmation
+        title={`Flash the ${definition.displayName}`}
+        from={lastFlashed}
+        release={release}
+    >
+        The controller downloads the firmware from the headunit and restarts, so its functions drop
+        out for a few seconds.{" "}
+        <span className="font-semibold">Do not power off the kart while it flashes.</span>
+    </UpdateConfirmation>
 );
 
 export enum FlashStep {
@@ -162,27 +143,7 @@ const STEP_TITLES: Record<FlashStep, string> = {
     [FlashStep.Online]: "Back online",
 };
 
-type StepState = "done" | "active" | "failed" | "pending";
-
-const StepMark = ({ state }: { state: StepState }) => (
-    <span
-        className={cn(
-            "flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2",
-            state === "done" && "border-green-500 bg-green-500 text-white",
-            state === "active" && "border-primary",
-            state === "failed" && "border-red-500 bg-red-500 text-white",
-            state === "pending" && "border-muted-foreground/30"
-        )}
-        aria-hidden
-    >
-        {state === "done" && <Check className="h-6 w-6" strokeWidth={3} />}
-        {state === "active" && <Loader2 className="h-6 w-6 animate-spin" />}
-        {state === "failed" && <X className="h-6 w-6" strokeWidth={3} />}
-    </span>
-);
-
 const stepDetail = (step: FlashStep, run: FlashRun, state: StepState): React.ReactNode => {
-    if (state === "failed") return <span className="text-red-500">{run.error}</span>;
     if (step === FlashStep.Download && run.cached) return "Already on the headunit";
     if (state !== "active") return null;
     switch (step) {
@@ -195,49 +156,15 @@ const stepDetail = (step: FlashStep, run: FlashRun, state: StepState): React.Rea
     }
 };
 
-/** The steps of a flash with their progress; the failed step carries the error. */
 export const FlashSteps = ({ run }: { run: FlashRun }) => (
-    <ol className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-5 py-4">
-        {Object.values(FlashStep)
-            .filter((s): s is FlashStep => typeof s === "number")
-            .map((step) => {
-                const state: StepState =
-                    step < run.step ||
-                    (step === run.step && step === FlashStep.Online && !run.error)
-                        ? "done"
-                        : step > run.step
-                          ? "pending"
-                          : run.error
-                            ? "failed"
-                            : "active";
-                const detail = stepDetail(step, run, state);
-                return (
-                    <li key={step} className="flex items-start gap-5">
-                        <StepMark state={state} />
-                        <div className="flex min-w-0 flex-1 flex-col gap-2 pt-1.5">
-                            <span
-                                className={cn(
-                                    "text-xl",
-                                    state === "pending" && "text-muted-foreground"
-                                )}
-                            >
-                                {STEP_TITLES[step]}
-                            </span>
-                            {detail && (
-                                <span className="text-muted-foreground text-base break-words">
-                                    {detail}
-                                </span>
-                            )}
-                            {step === FlashStep.EcuDownload &&
-                                state === "active" &&
-                                run.percent !== undefined && (
-                                    <Progress value={run.percent} className="h-3" />
-                                )}
-                        </div>
-                    </li>
-                );
-            })}
-    </ol>
+    <StepList
+        titles={Object.values(STEP_TITLES)}
+        // Being online again is a step that is done as soon as it is reached.
+        current={run.step === FlashStep.Online && !run.error ? run.step + 1 : run.step}
+        error={run.error}
+        percent={run.step === FlashStep.EcuDownload ? run.percent : undefined}
+        detail={(step, state) => stepDetail(step, run, state)}
+    />
 );
 
 export const SuccessStep = ({ definition, tag }: { definition: EcuDefinition; tag: string }) => (

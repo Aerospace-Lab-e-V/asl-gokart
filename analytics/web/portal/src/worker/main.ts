@@ -7,6 +7,7 @@ import mqtt from "mqtt";
 import postgres from "postgres";
 import { z } from "zod";
 
+import { applicationName } from "~/lib/build";
 import * as schema from "~/server/db/schema";
 import { WORKER_CHANNEL, workerNotice } from "~/server/drivers/notify";
 
@@ -21,6 +22,8 @@ const env = z
         PORTAL_URL: z.url().transform((url) => url.replace(/\/$/, "")),
         /** Exists while the worker can serve the karts, for the container's health check. */
         WORKER_READY_FILE: z.string().optional(),
+        APP_VERSION: z.string().optional(),
+        APP_COMMIT: z.string().optional(),
     })
     .parse(process.env);
 
@@ -28,7 +31,13 @@ const env = z
 const RECOVER_MS = 5000;
 const PUBLISH_TIMEOUT_MS = 5000;
 
-const sql = postgres(env.DATABASE_URL, { max: 2, onnotice: () => {} });
+const sql = postgres(env.DATABASE_URL, {
+    max: 2,
+    onnotice: () => {},
+    connection: {
+        application_name: applicationName("portal-worker", env.APP_VERSION, env.APP_COMMIT),
+    },
+});
 // A clean session: a tap from before a restart must not sign anyone in minutes later.
 const client = mqtt.connect(env.MQTT_URL, {
     clientId: "portal-worker",

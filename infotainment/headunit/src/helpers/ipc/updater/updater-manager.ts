@@ -3,13 +3,13 @@ import * as path from 'path';
 import { pipeline } from 'stream/promises';
 import { ChildProcess, execFile, spawn } from 'child_process';
 import log from 'electron-log/main';
-import { UpdateProgress } from '@/data/updater/updater-types';
 import { httpsGet } from '@/main/https-get';
 
+/** `total` is 0 when the server does not say it. */
 export async function downloadDeb(
     downloadUrl: string,
     destPath: string,
-    onProgress: (progress: UpdateProgress) => void,
+    onProgress: (downloaded: number, total: number) => void,
 ): Promise<void> {
     fs.mkdirSync(path.dirname(destPath), { recursive: true });
     const res = await httpsGet(downloadUrl, 120_000);
@@ -18,8 +18,7 @@ export async function downloadDeb(
     let downloaded = 0;
     res.on('data', (chunk: Buffer) => {
         downloaded += chunk.length;
-        const percent = total > 0 ? Math.round((downloaded / total) * 100) : -1;
-        onProgress({ percent, bytesDownloaded: downloaded, totalBytes: total });
+        onProgress(downloaded, total);
     });
 
     try {
@@ -31,19 +30,35 @@ export async function downloadDeb(
     log.info(`[updater-manager] Download complete: ${destPath}`);
 }
 
-export function installDeb(debPath: string): Promise<void> {
+/** Runs sudo without ever asking for a password, which nobody could enter on the kart. */
+function sudo(args: string[]): Promise<string> {
     return new Promise((resolve, reject) => {
-        log.info(`[updater-manager] Running: sudo dpkg -i ${debPath}`);
-        execFile('sudo', ['dpkg', '-i', debPath], (error, stdout, stderr) => {
-            if (error) {
-                log.error(`[updater-manager] dpkg failed: ${stderr}`);
-                reject(new Error(stderr || error.message));
-            } else {
-                log.info(`[updater-manager] dpkg succeeded:\n${stdout}`);
-                resolve();
-            }
+        execFile('sudo', ['-n', ...args], (error, stdout, stderr) => {
+            if (error) reject(new Error(stderr.trim() || error.message));
+            else resolve(stdout);
         });
     });
+}
+
+/**
+ * Throws unless sudo allows installing `debPath`. Asks about the exact command, since the kart's
+ * sudoers rule allows nothing else (README, "Updater").
+ */
+export async function assertCanInstall(debPath: string): Promise<void> {
+    try {
+        await sudo(['-l', 'dpkg', '-i', debPath]);
+    } catch (err) {
+        log.error('[updater-manager] sudo check failed:', err);
+        throw new Error(
+            `The headunit may not install packages without a password. Set up sudo as described in its README. (${err instanceof Error ? err.message : err})`
+        );
+    }
+}
+
+export async function installDeb(debPath: string): Promise<void> {
+    log.info(`[updater-manager] Running: sudo -n dpkg -i ${debPath}`);
+    const stdout = await sudo(['dpkg', '-i', debPath]);
+    log.info(`[updater-manager] dpkg succeeded:\n${stdout}`);
 }
 
 /**

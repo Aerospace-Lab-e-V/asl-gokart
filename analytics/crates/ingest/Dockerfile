@@ -11,5 +11,9 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 
 FROM debian:trixie-slim
 COPY --from=build /usr/local/bin/ingest /usr/local/bin/ingest
+# Shown to admins in the portal. Last, so that a new version doesn't invalidate the layers above.
+ARG APP_VERSION=
+ARG APP_COMMIT=
+ENV APP_VERSION=$APP_VERSION APP_COMMIT=$APP_COMMIT
 USER nobody
 ENTRYPOINT ["ingest"]

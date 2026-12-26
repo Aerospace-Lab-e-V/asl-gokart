@@ -5,6 +5,8 @@
 //! the page renews it. Mosquitto's plugin knows no expiry, so this module keeps it, in memory.
 //! After a restart nothing is known about older logins, so [`clear_unknown`] removes them all
 //! and the open pages ask for new ones.
+//!
+//! The same API tells the portal which version of this service runs.
 
 use std::{
     collections::HashMap,
@@ -19,7 +21,7 @@ use axum::{
     http::{StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::post,
+    routing::{get, post},
 };
 use enroll_proto::BROWSER_PREFIX;
 use serde::{Deserialize, Serialize};
@@ -183,6 +185,7 @@ struct PortalApi {
 pub fn portal_router(browsers: Arc<Browsers>, secret: String) -> Router {
     let api = Arc::new(PortalApi { browsers, secret });
     Router::new()
+        .route("/portal/v1/version", get(version))
         .route("/portal/v1/browser-logins", post(create))
         .route("/portal/v1/browser-logins/{username}/renew", post(renew))
         .route("/portal/v1/browser-logins/revoke", post(revoke))
@@ -290,6 +293,12 @@ async fn revoke(State(api): State<Arc<PortalApi>>, Json(body): Json<Owner>) -> R
     }
 }
 
+/// What the image was built from (its Dockerfile); `null` in a local build.
+async fn version() -> Json<serde_json::Value> {
+    let var = |name| std::env::var(name).ok().filter(|v| !v.is_empty());
+    Json(json!({ "version": var("APP_VERSION"), "commit": var("APP_COMMIT") }))
+}
+
 fn unavailable() -> Response {
     (
         StatusCode::SERVICE_UNAVAILABLE,
@@ -362,6 +371,28 @@ mod tests {
         assert!(!book.renew("web-1", "ada", now), "revoked stays revoked");
         assert!(!book.renew("web-1", "", now));
         assert_eq!(book.take_expired(now), ["web-1"]);
+    }
+
+    #[tokio::test]
+    async fn tells_the_portal_its_version() {
+        let dynsec = Dynsec::connect("mqtt://127.0.0.1:9", "test", "u", "p").unwrap();
+        let app = portal_router(Arc::new(Browsers::new(dynsec)), SECRET.into());
+        let get = async |auth: &str| {
+            let req = Request::get("/portal/v1/version")
+                .header(header::AUTHORIZATION, auth)
+                .body(Body::empty())
+                .unwrap();
+            app.clone().oneshot(req).await.unwrap()
+        };
+        assert_eq!(get("Bearer no").await.status(), StatusCode::UNAUTHORIZED);
+        let response = get(&format!("Bearer {SECRET}")).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        // A test build has neither.
+        assert_eq!(body, json!({ "version": null, "commit": null }));
     }
 
     #[tokio::test]

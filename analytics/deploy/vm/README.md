@@ -353,6 +353,7 @@ Signing in works only at the address in `PORTAL_URL`; anywhere else Keycloak rej
 |---|---|
 | Release | `git tag analytics-vX.Y.Z && git push origin analytics-vX.Y.Z`; deployed within ~5 min after CI is done |
 | Status / logs of deploys | `systemctl list-timers kart-analytics-update.timer`, `journalctl -u kart-analytics-update` |
+| Running versions | portal → *Services* (admins): version and commit of each of our services, or that it is not reachable |
 | Logs of the stack | `cd /opt/kart-analytics/current/deploy/compose && docker compose -p kart-analytics logs -f ingest` |
 | Deploy now | `systemctl start kart-analytics-update.service` |
 | Pin / roll back / try a pre-release | set `PIN_VERSION=X.Y.Z` in `update.conf`, then deploy now; remove it to follow the newest release again |

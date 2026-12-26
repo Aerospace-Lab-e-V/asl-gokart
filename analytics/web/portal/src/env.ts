@@ -21,6 +21,9 @@ export const env = createEnv({
         ENROLL_SECRET: z.string().min(32).optional(),
         /** Link to Grafana; hidden when empty. */
         GRAFANA_ROOT_URL: z.url().optional(),
+        /** What the image was built from (Dockerfile); empty in local development. */
+        APP_VERSION: z.string().optional(),
+        APP_COMMIT: z.string().optional(),
         NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     },
     client: {},

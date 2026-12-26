@@ -14,6 +14,8 @@ interface SessionState {
     driveStylePickerOpen: boolean;
     /** The sign-in (`since_us`) of an engineer who is asked whether to open engineering mode. */
     engineeringOffer: number | null;
+    /** Tag of a newer stable version of the app that an engineer is told about. */
+    stableUpdateOffer: string | null;
     /** Code of the "link this key" dialog that was closed; the next tap shows it again. */
     dismissedLinkCode: string | null;
 }
@@ -26,6 +28,7 @@ export const useSession = create<SessionState>(() => ({
     driveStyle: "classic",
     driveStylePickerOpen: false,
     engineeringOffer: null,
+    stableUpdateOffer: null,
     dismissedLinkCode: null,
 }));
 
@@ -34,4 +37,5 @@ export const setFlowStateOverride = (flowStateOverride: FlowState | null) => use
 export const setDriveStyle = (driveStyle: DriveStyleId) => useSession.setState({ driveStyle });
 export const setDismissedLinkCode = (dismissedLinkCode: string | null) => useSession.setState({ dismissedLinkCode });
 export const setEngineeringOffer = (engineeringOffer: number | null) => useSession.setState({ engineeringOffer });
+export const setStableUpdateOffer = (stableUpdateOffer: string | null) => useSession.setState({ stableUpdateOffer });
 export const setDriveStylePickerOpen = (driveStylePickerOpen: boolean) => useSession.setState({ driveStylePickerOpen });

@@ -1,5 +1,7 @@
 import { toast } from "sonner";
 import log from "@/lib/logger";
+import { checkForUpdate } from "@/services/updater";
+import { setStableUpdateOffer, useSession } from "@/stores/session";
 
 /** Engineering mode is checked and held by main; the new state arrives in `stores/session.ts`. */
 export const admin = {
@@ -13,9 +15,15 @@ export const admin = {
     closePrompt: () => window.api.admin.closePrompt(),
 };
 
+/** Opens engineering mode for a signed-in engineer, and offers them a newer stable version of the app. */
 export async function openAsDriver(): Promise<void> {
     try {
-        if (await admin.unlockAsDriver()) return;
+        if (await admin.unlockAsDriver()) {
+            const tag = await checkForUpdate();
+            // The check can take a while without a connection; by then it may have ended again.
+            if (tag && useSession.getState().adminMode) setStableUpdateOffer(tag);
+            return;
+        }
     } catch (e) {
         log.error(e);
     }

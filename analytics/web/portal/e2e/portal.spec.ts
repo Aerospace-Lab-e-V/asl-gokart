@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 import { signedInAs } from "./sign-in";
 
 test("nothing is reachable without signing in", async ({ page, request }) => {
-    for (const path of ["/", "/admin/users", "/admin/audit"]) {
+    for (const path of ["/", "/admin/users", "/admin/audit", "/admin/services"]) {
         await page.goto(path);
         await expect(page).toHaveURL(/\/sign-in$/);
     }
@@ -59,6 +59,9 @@ test("roles, deactivating and signing out", async ({ browser }) => {
 
     await ada.goto("/admin/audit");
     await expect(ada.getByRole("cell", { name: "Account deactivated" }).first()).toBeVisible();
+
+    await ada.goto("/admin/services");
+    await expect(ada.getByRole("row", { name: /^Portal dev/ })).toBeVisible();
 
     // Signing out also ends the Keycloak session: signing in asks for the password again.
     await ada.getByRole("button", { name: "Sign out" }).click();
