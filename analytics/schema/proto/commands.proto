@@ -126,6 +126,12 @@ message Driver {
   string user_id = 1;
   string name = 2;
   repeated Role roles = 3;
+  // JPEG, 128 x 128, at most 6 KiB. Empty: the driver has none, show the initials.
+  // Karts drop the connection on packets above 10 KiB, and this message is retained, so a bigger
+  // picture would keep a kart offline.
+  bytes picture = 4;
+  // Behind the initials, "#rrggbb".
+  string color = 5;
 }
 
 enum Role {

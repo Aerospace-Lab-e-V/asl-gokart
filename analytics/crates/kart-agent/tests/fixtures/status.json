@@ -97,7 +97,9 @@
       "roles": [
         "DRIVER",
         "ENGINEER"
-      ]
+      ],
+      "picture": "data:image/jpeg;base64,/9j/",
+      "color": "#0369a1"
     },
     "since_us": 1792400000000000,
     "link": {

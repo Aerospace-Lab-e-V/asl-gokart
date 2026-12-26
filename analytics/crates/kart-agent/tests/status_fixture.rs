@@ -103,6 +103,8 @@ fn sample() -> Status {
                 user_id: "u-1".into(),
                 name: "Ada Example".into(),
                 roles: vec!["DRIVER".into(), "ENGINEER".into()],
+                picture: Some("data:image/jpeg;base64,/9j/".into()),
+                color: "#0369a1".into(),
             }),
             since_us: Some(1_792_400_000_000_000),
             link: Some(LinkStatus {

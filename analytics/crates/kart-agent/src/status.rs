@@ -157,12 +157,18 @@ pub struct DriverStatus {
     pub notice: Option<DriverNotice>,
 }
 
+/// Also stored with the sign-in: `default` keeps the driver signed in across an update.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DriverInfo {
     pub user_id: String,
     pub name: String,
     /// `DRIVER`, `ENGINEER`, `ADMIN`
     pub roles: Vec<String>,
+    /// A small JPEG as a `data:` URL; `None`: show the initials.
+    pub picture: Option<String>,
+    /// Behind the initials, `#rrggbb`; empty if the server sent none.
+    pub color: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]

@@ -76,6 +76,8 @@ impl Portal {
                     user_id: format!("dev-{}", name.to_lowercase().replace(' ', "-")),
                     name,
                     roles: vec![role as i32],
+                    color: "#0369a1".into(),
+                    ..Default::default()
                 };
                 let profile = Profile {
                     sign_in_id,
