@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { syncThemeWithLocal } from "./services/theme";
 import { useTranslation } from "react-i18next";
@@ -14,6 +14,7 @@ import CarPage from "./pages/car";
 import WelcomeAnimationPage from "./pages/car/welcome-animation";
 import ShowroomPage from "./pages/car/showroom";
 import BatteryPage from "./pages/battery";
+import MotorPage from "./pages/motor";
 import EcuManagerPage from "./pages/ecu-manager";
 import EcuControllerPage from "./pages/ecu-controller";
 import TelemetryPage from "./pages/telemetry";
@@ -33,9 +34,6 @@ import { BuildWatermark } from "@/components/shared/build-watermark";
 import NetworkGateScreen from "./components/shared/network-gate-screen";
 import type { NetworkGateStatus } from "./helpers/ipc/network-gate";
 import { networkGate } from "./services/app";
-
-// Lazy, so three.js is only parsed when the motor page is opened.
-const MotorPage = lazy(() => import("./pages/motor"));
 
 /** Leaves for `fallback` once engineering mode ends. */
 function AdminOnly({ children, fallback = "/settings" }: { children: React.ReactNode; fallback?: string }) {
@@ -88,7 +86,7 @@ function MainAppContent() {
                     <>
                         <Routes>
                             <Route path="/" element={<ErrorBoundary><DrivePage /></ErrorBoundary>} />
-                            <Route path="/motor" element={<ErrorBoundary><Suspense fallback={null}><MotorPage /></Suspense></ErrorBoundary>} />
+                            <Route path="/motor" element={<ErrorBoundary><MotorPage /></ErrorBoundary>} />
                             <Route path="/car" element={<ErrorBoundary><CarPage /></ErrorBoundary>} />
                             <Route path="/car/welcome/:layer" element={<ErrorBoundary><WelcomeAnimationPage /></ErrorBoundary>} />
                             <Route path="/car/showroom" element={<ErrorBoundary><AdminOnly fallback="/car"><ShowroomPage /></AdminOnly></ErrorBoundary>} />

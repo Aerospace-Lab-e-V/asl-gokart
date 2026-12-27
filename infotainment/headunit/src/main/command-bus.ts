@@ -1,6 +1,8 @@
 import log from "electron-log/main";
 import type { Command, CommandResult, SettableLight, ToggleLight } from "@/domain/commands";
 import { findAnimation, type AnimationLayer } from "@/domain/lights";
+import type { EcuId } from "@/data/ecu/ecu-types";
+import { REVERSE_MAX_KMH } from "@/data/motor-config";
 import { METHOD, RC, SERVICE, fireAndForget, publishLightsConfig, request } from "@/main/adapters/sero";
 import { welcomePlayed } from "@/main/engineering-mode";
 import { assertWelcomeAllowed } from "@/main/standstill";
@@ -41,12 +43,12 @@ const fail = (error: string): CommandResult => ({ ok: false, error });
 
 const sent = (ok: boolean): CommandResult => (ok ? { ok: true } : fail("Sero could not send the command"));
 
-const rejected = (returnCode: number): CommandResult =>
+const rejected = (returnCode: number, ecu: EcuId = "zc_lights"): CommandResult =>
     fail(
         returnCode === RC.E_UNKNOWN_METHOD
-            ? "zc_lights firmware is too old for this"
+            ? `${ecu} firmware is too old for this`
             : returnCode === RC.E_TIMEOUT
-              ? "zc_lights did not answer"
+              ? `${ecu} did not answer`
               : `ECU rejected it (returnCode=${returnCode})`
     );
 
@@ -120,10 +122,16 @@ async function route(c: Record<string, unknown>): Promise<CommandResult> {
             if (!Array.isArray(rgb) || rgb.length !== 3 || !rgb.every(isByte)) return fail("rgb must be three integers 0-255");
             return lightsSetting(METHOD.lights.SET_ANIM_COLOR, [LAYER_BYTE[layer], anim.id, ...rgb]);
         }
-        case "motor.toggleRelay": {
+        case "motor.setRelay": {
             if (c.relay !== 0 && c.relay !== 1) return fail("relay must be 0 or 1");
-            const result = await request(SERVICE.MOTOR, METHOD.motor.TOGGLE_RELAY, [c.relay]);
-            return result.returnCode === 0 /* E_OK */ ? { ok: true } : fail(`ECU rejected it (returnCode=${result.returnCode})`);
+            if (typeof c.on !== "boolean") return fail("on must be a boolean");
+            const { returnCode } = await request(SERVICE.MOTOR, METHOD.motor.SET_RELAY, [c.relay, c.on ? 1 : 0]);
+            if (returnCode === RC.E_OK) return { ok: true };
+            // The only reason zc_motor has for refusing a valid request.
+            if (returnCode === RC.E_NOT_OK && c.relay === 1 && c.on) {
+                return fail(`zc_motor refused: the kart is faster than ${REVERSE_MAX_KMH} km/h or its speed is unknown`);
+            }
+            return rejected(returnCode, "zc_motor");
         }
         default:
             return fail(`unknown command: ${String(c.type)}`);

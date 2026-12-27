@@ -67,8 +67,8 @@ export const METHOD = {
         GET_CONFIG: 0x0010,
     },
     motor: {
-        /** `[relay]`, 0 = relay 1 */
-        TOGGLE_RELAY: 0x0005,
+        /** `[relay, on]`, 0 = relay 1. Reverse (relay 2) is refused above REVERSE_MAX_KMH or while the speed is unknown. */
+        SET_RELAY: 0x0006,
     },
 } as const;
 

@@ -25,7 +25,7 @@ function run(seconds: number, beforeTick?: (rt: MockRuntime, ms: number) => void
     for (let ms = 0; ms <= seconds * 1000; ms += 100) {
         beforeTick?.(rt, ms);
         rt.process(ms);
-        for (const name of ["drive.speed", "drive.rpm_left", "drive.reverse", "drive.flow_state", "battery.soc", "temp.motor_left", "battery.temp_avg", "lights.turn_left", "lights.hazard"] as SignalName[]) {
+        for (const name of ["drive.speed", "drive.rpm_left", "drive.reverse", "drive.relay_1", "drive.relay_2", "drive.flow_state", "battery.soc", "temp.motor_left", "battery.temp_avg", "lights.turn_left", "lights.hazard"] as SignalName[]) {
             const v = getFresh(name);
             if (v !== undefined) (seen[name] ??= []).push(v);
         }
@@ -96,6 +96,27 @@ test("a parked kart stops and stays, and drives on afterwards", () => {
     expect(speed[119]).toBeGreaterThan(30);
     expect(speed.slice(220, 400).every((v) => v < 1)).toBe(true); // kart-agent's threshold for changing drivers
     expect(Math.max(...speed.slice(400))).toBeGreaterThan(30);
+});
+
+test("opening the main contactors cuts the drive and the regen, and the kart rolls out", async () => {
+    const seen = run(60, (rt, ms) => {
+        if (ms === 12_000) void rt.request(0x0004, 0x0006, Buffer.from([0, 0]));
+    });
+    expect(seen["drive.relay_1"]!.at(0)).toBe(1);
+    expect(seen["drive.relay_1"]!.at(-1)).toBe(0);
+    expect(seen["drive.flow_state"]!.slice(-450).every((f) => f === FlowState.IDLE)).toBe(true);
+    expect(seen["drive.speed"]!.at(-1)).toBeLessThan(1);
+});
+
+test("reverse is refused at speed, and relay 2 follows the driver's reverse button", () => {
+    const answers: Promise<{ returnCode: number }>[] = [];
+    const seen = run(56, (rt, ms) => {
+        if (ms === 1_000 || ms === 12_000) answers.push(rt.request(0x0004, 0x0006, Buffer.from([1, 1])));
+    });
+    expect(seen["drive.relay_2"]![12]).toBe(1); // selected at standstill
+    expect(seen["drive.relay_2"]![130]).toBe(0); // the driver pulled away forwards, then the kart was too fast
+    expect(seen["drive.relay_2"]!.slice(450, 510)).toContain(1); // the lap's reversing
+    return expect(Promise.all(answers)).resolves.toEqual([expect.objectContaining({ returnCode: 0 }), expect.objectContaining({ returnCode: 1 })]);
 });
 
 test("the GPS loop is closed and its course follows each leg", () => {
