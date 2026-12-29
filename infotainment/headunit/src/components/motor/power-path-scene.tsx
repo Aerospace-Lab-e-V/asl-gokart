@@ -11,7 +11,6 @@ const readInput = (): SceneInput => ({
     current: readSignal("battery.current"),
     rpmLeft: readSignal("drive.rpm_left"),
     rpmRight: readSignal("drive.rpm_right"),
-    soc: readSignal("battery.soc"),
     reverse: readSignal("drive.reverse"),
 });
 
