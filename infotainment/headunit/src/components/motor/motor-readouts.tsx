@@ -10,13 +10,12 @@ import { cn } from "@/lib/utils";
 const TONE_CLASS = { yellow: "text-yellow-600 dark:text-yellow-400", orange: "", red: "text-red-600 dark:text-red-500" };
 
 const Temp = ({ label, value, className }: { label: string; value: number | null; className?: string }) => (
-    <div className="text-center">
-        <p className={cn("text-2xl font-medium tabular-nums", className)}>{fmt(value)}°C</p>
-        <p className="text-muted-foreground text-lg leading-tight">{label}</p>
-    </div>
+    <span className="text-muted-foreground">
+        {label} <span className={cn("text-foreground font-medium tabular-nums", className)}>{fmt(value)}°</span>
+    </span>
 );
 
-/** Wheel speed and temperatures of one side, below its motor. */
+/** Wheel speed and temperatures of one side, as a flag on a line that ends on its motor. */
 export const MotorReadout = ({ side }: { side: "left" | "right" }) => {
     const rpm = useSignal(`drive.rpm_${side}`);
     // Smoothed like on the Drive page: the controllers flip between neighbouring whole °C.
@@ -24,20 +23,22 @@ export const MotorReadout = ({ side }: { side: "left" | "right" }) => {
     const controller = useSmoothed(useSignal(`temp.esc_${side}`));
     const tone = tempTone(motor, MOTOR_TEMP_WARN_C, MOTOR_TEMP_HOT_C);
     return (
-        <div className="flex flex-col items-center">
-            <p className="text-5xl tabular-nums">
+        <div className="relative pb-13 pl-3 whitespace-nowrap">
+            <span aria-hidden className="bg-foreground/50 absolute inset-y-0 left-0 w-px" />
+            <span aria-hidden className="bg-foreground absolute bottom-0 left-0 size-1.5 -translate-x-[2.5px] rounded-full" />
+            <p className="text-3xl leading-none tabular-nums">
                 {fmt(rpm)}
-                <span className="text-muted-foreground ml-2 text-2xl">RPM</span>
+                <span className="text-muted-foreground ml-1.5 text-lg">RPM</span>
             </p>
-            <div className="mt-1 flex gap-x-8">
+            <p className="mt-1 flex gap-x-3 text-lg leading-tight">
                 <Temp label="Motor" value={motor} className={tone ? TONE_CLASS[tone] : undefined} />
                 <Temp label="Controller" value={controller} />
-            </div>
+            </p>
         </div>
     );
 };
 
-/** Battery power and what it does, below the battery. */
+/** Battery power and what it does, on the lid of the battery box. */
 export const PowerReadout = () => {
     const power = useSignal("battery.power");
     const label = useSignals(() => {
@@ -47,12 +48,12 @@ export const PowerReadout = () => {
         return state === "idle" && flow === null ? PATH_LABEL.unknown : PATH_LABEL[state];
     });
     return (
-        <div className="flex flex-col items-center">
-            <p className="text-5xl tabular-nums">
+        <div className="flex flex-col items-center whitespace-nowrap">
+            <p className="text-5xl leading-none tabular-nums">
                 {fmt(power === null ? null : Math.abs(power), 1)}
                 <span className="text-muted-foreground ml-2 text-2xl">kW</span>
             </p>
-            <p className="mt-1 text-2xl">{label}</p>
+            <p className="text-muted-foreground mt-1 text-xl leading-none">{label}</p>
         </div>
     );
 };

@@ -19,6 +19,12 @@ export const PATH_LABEL: Record<PathState, string> = {
     regen: "Regen",
 };
 
+/**
+ * Size of the part of the picture that always fits into its area, in scene units at the middle of the picture. The
+ * labels over the picture are placed in the same units.
+ */
+export const STAGE = { w: 7.9, h: 4.4 };
+
 /** Signal values, null when unknown or stale. */
 export interface PathInput {
     /** drive.relay_1 */

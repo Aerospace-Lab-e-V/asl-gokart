@@ -1,43 +1,40 @@
 import * as THREE from "three";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { SOC_LOW_PCT, SOC_WARN_PCT } from "@/data/battery-config";
-import { flowStrength, pathState, visibleRevPerSecond, type PathInput } from "@/lib/motor/power-path";
-import { buildHubMotor, MOTOR_RADIUS } from "./hub-motor";
-import { cableLight, charge, energyUniforms, glass, PALETTE, ringGlow, type PathPalette } from "./materials";
+import { flowStrength, pathState, STAGE, visibleRevPerSecond, type PathInput } from "@/lib/motor/power-path";
+import { buildBatteryPack } from "./battery-pack";
+import { ARM_X, BOX_FLOOR, buildBatteryBox, buildFrameSide, CONNECTOR, PANEL_Z } from "./chassis";
+import { buildHubMotor } from "./hub-motor";
+import { cableBody, cableLight, energyUniforms, glass, PALETTE, type PathPalette } from "./materials";
 
 /*
- * Battery, main contactors, controllers and hub motors as one circuit, 100 px per scene unit. The right side is
- * built once and mirrored to the left, which also makes the wheels turn the way they do on the kart.
+ * Rear end of the kart, seen from the right behind: battery pack in its box, and a power line from each connector on
+ * the box to the hub motor on that side. The main contactors show as the piece of each line next to the box, which is
+ * only there while they are closed. The right side is built once and mirrored to the left, which also makes the wheels
+ * turn the way they do on the kart. For coordinates and scale see chassis.ts.
  */
 
 export interface SceneInput extends PathInput {
     current: number | null;
-    soc: number | null;
     /** drive.reverse */
     reverse: number | null;
 }
 
-/** Scene units shown across the stage; the readouts below line up with MOTOR_X. */
-export const STAGE_WIDTH = 9.44;
-export const MOTOR_X = 3.3;
+/** Middle of the right motor on the axle. */
+const MOTOR_X = 2.6;
+const MOTOR_SCALE = new THREE.Vector3(0.8, 0.8, 1.15);
 
-const BATTERY = { w: 1, h: 2, d: 0.6 };
-const BATTERY_EDGE = BATTERY.w / 2;
-const CONTACTOR = { from: 0.8, to: 1.27 };
-const CONTROLLER = { x: 1.65, w: 0.4, h: 0.66, d: 0.4 };
-/** Blade angle with the contactor open. */
-const OPEN_ANGLE = 0.7;
-/** Behind the coils, so the cable is seen through the glass on its way to the axle. */
-const CABLE_BEHIND_Z = -0.42;
-/** Lit distance while the contactors are open: the light fades out at the gap. */
-const REVEAL_OFF = CONTACTOR.from - BATTERY_EDGE + 0.12;
-/** Lit distance at which the light has reached the motor's edge, and past its axle. */
-const REVEAL_MOTOR = MOTOR_X - MOTOR_RADIUS - BATTERY_EDGE;
-const REVEAL_FULL = 4;
+/** Viewing direction: from behind (0) towards the kart's right, and down on it. */
+const YAW = 0.38;
+const PITCH = 0.44;
+/** What the camera looks at: the middle of the canvas. */
+const TARGET = new THREE.Vector3(0.12, -0.08, -0.7);
+
+/** Lit distance at which the light has reached the motor. */
+const REVEAL_MOTOR = 1.9;
+const REVEAL_FULL = 3;
 /** Units per second the light runs into the motors after the contactors close. */
 const REVEAL_SPEED = 5;
 
-const FOV = 18;
+const FOV = 11;
 
 /** Moves `from` towards `to`, about 95 % of the way after 3 `tau` seconds, and lands exactly on it. */
 const ease = (from: number, to: number, dt: number, tau: number) => {
@@ -46,9 +43,9 @@ const ease = (from: number, to: number, dt: number, tau: number) => {
 };
 
 /** Sets uv.x to the distance from the battery, for the light in the cable. */
-function measure(geometry: THREE.BufferGeometry, from: number, length: number): THREE.BufferGeometry {
+function measure(geometry: THREE.BufferGeometry, length: number): THREE.BufferGeometry {
     const uv = geometry.getAttribute("uv");
-    for (let i = 0; i < uv.count; i++) uv.setX(i, from + uv.getX(i) * length);
+    for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * length);
     return geometry;
 }
 
@@ -58,18 +55,16 @@ export class PowerPath {
 
     private readonly palette: PathPalette;
     private readonly energy = energyUniforms();
-    private readonly flash = { uMotor: { value: 0 }, uPulse: { value: 0 } };
-    private readonly blades: THREE.Object3D[] = [];
+    /** Glow of the pack: it lights up before the motors do. */
+    private readonly packGlow = { value: 0 };
     private readonly arrows: THREE.Object3D[] = [];
     private readonly rotors: { left: THREE.Object3D; right: THREE.Object3D };
-    private readonly chargeMaterial = charge();
     private readonly driveColor: THREE.Color;
     private readonly regenColor: THREE.Color;
     private readonly driveHot: THREE.Color;
     private readonly regenHot: THREE.Color;
 
-    private input: SceneInput = { contactors: null, flow: null, current: null, rpmLeft: null, rpmRight: null, soc: null, reverse: null };
-    private blade = OPEN_ANGLE;
+    private input: SceneInput = { contactors: null, flow: null, current: null, rpmLeft: null, rpmRight: null, reverse: null };
     private spin = { left: 0, right: 0 };
     /** The first input is shown as it is, not animated in. */
     private settled = false;
@@ -87,14 +82,19 @@ export class PowerPath {
         const left = this.buildSide();
         left.side.scale.x = -1;
         this.rotors = { left: left.rotor, right: right.rotor };
-        this.scene.add(this.buildBattery(), left.side, right.side);
+        const packEnergy = { ...this.energy, uMotor: this.packGlow };
+        const pack = buildBatteryPack(this.palette, packEnergy, { x: CONNECTOR.x, z: PANEL_Z - BOX_FLOOR.z });
+        const battery = new THREE.Group().add(pack);
+        battery.position.copy(BOX_FLOOR);
+        this.scene.add(battery, buildBatteryBox(this.palette, packEnergy), left.side, right.side);
     }
 
-    /** Fits STAGE_WIDTH to a canvas of this shape. */
+    /** Fits STAGE into a canvas of this shape. */
     resize(aspect: number): void {
         this.camera.aspect = aspect;
-        this.camera.position.set(0, 0.35, STAGE_WIDTH / aspect / 2 / Math.tan((FOV * Math.PI) / 360));
-        this.camera.lookAt(0, 0, 0);
+        const distance = Math.max(STAGE.h, STAGE.w / aspect) / 2 / Math.tan((FOV * Math.PI) / 360);
+        this.camera.position.setFromSphericalCoords(distance, Math.PI / 2 - PITCH, YAW).add(TARGET);
+        this.camera.lookAt(TARGET);
         this.camera.updateProjectionMatrix();
     }
 
@@ -120,18 +120,11 @@ export class PowerPath {
             return next;
         };
 
-        // Contactor blade: snaps shut, and only then does the light run on.
-        const wasOpen = this.blade > 0;
-        this.blade = to(this.blade, closed ? 0 : OPEN_ANGLE, closed ? 0.045 : 0.09);
-        for (const blade of this.blades) blade.rotation.z = this.blade;
-        if (wasOpen && this.blade === 0 && t === dt && !this.reducedMotion) this.flash.uMotor.value = 3;
-        this.flash.uMotor.value = to(this.flash.uMotor.value, 0, 0.16);
-
-        const revealTo = closed ? REVEAL_FULL : input.contactors === null ? 0 : REVEAL_OFF;
-        const reveal = e.uReveal.value;
-        if (revealTo < reveal || this.reducedMotion) e.uReveal.value = revealTo;
-        else if (this.blade === 0 || !closed) e.uReveal.value = Math.min(revealTo, reveal + REVEAL_SPEED * t);
-        if (e.uReveal.value !== revealTo) moving = true;
+        // The line to the battery fades in, and then the light runs on to the motors. Opening fades both together.
+        e.uLink.value = to(e.uLink.value, closed ? 1 : 0, closed ? 0.12 : 0.15);
+        if (closed && e.uLink.value > 0.9) e.uReveal.value = this.reducedMotion ? REVEAL_FULL : Math.min(REVEAL_FULL, e.uReveal.value + REVEAL_SPEED * t);
+        else if (e.uLink.value === 0) e.uReveal.value = 0;
+        if (closed && e.uReveal.value < REVEAL_FULL) moving = true;
 
         // The flow fades out before it turns around.
         const dir = state === "regen" ? -1 : 1;
@@ -144,8 +137,9 @@ export class PowerPath {
         e.uHot.value.copy(regen ? this.regenHot : this.driveHot);
 
         e.uGlow.value = to(e.uGlow.value, flowing ? 0.34 : 0.5, 0.25);
-        const powered = e.uReveal.value > REVEAL_MOTOR;
-        e.uMotor.value = to(e.uMotor.value, powered ? (flowing ? 0.5 + 0.5 * strength : 0.42) : 0, 0.2);
+        const glow = flowing ? 0.5 + 0.5 * strength : closed ? 0.42 : 0;
+        this.packGlow.value = to(this.packGlow.value, glow, 0.2);
+        e.uMotor.value = to(e.uMotor.value, e.uReveal.value > REVEAL_MOTOR ? glow : 0, 0.2);
 
         for (const arrow of this.arrows) {
             arrow.visible = this.reducedMotion && flowing;
@@ -165,113 +159,63 @@ export class PowerPath {
             // The stator field runs ahead of the rotor it pulls along.
             e.uField.value += ((this.spin.left + this.spin.right) / 2) * Math.PI * 4 * dt;
         }
-
-        const soc = input.soc ?? 0;
-        const u = this.chargeMaterial.uniforms;
-        u.uLevel.value = to(u.uLevel.value, soc / 100, 0.2);
-        u.uColor.value.set(input.soc === null || soc > SOC_WARN_PCT ? this.palette.glass : soc > SOC_LOW_PCT ? this.palette.warn : this.palette.low);
         return moving;
     }
 
     dispose(): void {
         this.scene.traverse((o) => {
-            if (!(o instanceof THREE.Mesh)) return;
+            if (!(o instanceof THREE.Mesh || o instanceof THREE.LineSegments)) return;
             o.geometry.dispose();
             (o.material as THREE.Material).dispose();
             if (o instanceof THREE.InstancedMesh) o.dispose();
         });
     }
 
-    private buildBattery(): THREE.Group {
-        const group = new THREE.Group();
-        // Not part of the motors' glow, so its glass keeps its own colour.
-        const still = energyUniforms();
-        const { w, h, d } = BATTERY;
-        const inner = h - 0.16;
-        this.chargeMaterial.uniforms.uHeight.value = inner;
-        const top = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.12, 0.3, 3, 0.04), glass(this.palette, still, { face: 0.3, rim: 0.5 }));
-        top.position.y = h / 2 + 0.07;
-        group.add(
-            new THREE.Mesh(new RoundedBoxGeometry(w - 0.16, inner, d - 0.16, 4, 0.1), this.chargeMaterial),
-            new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 6, 0.17), glass(this.palette, still, { face: 0.05, rim: 1 })),
-            top
-        );
-        return group;
-    }
-
-    /** The right side: cable, contactor, controller, motor. */
+    /** The right side: frame, power line and motor. */
     private buildSide(): { side: THREE.Group; rotor: THREE.Object3D } {
         const side = new THREE.Group();
         const { palette, energy } = this;
         const core = cableLight(palette, energy);
         const halo = cableLight(palette, energy, true);
-        const tube = glass(palette, energy, { face: 0.06, rim: 0.6, tint: 0.3 });
-        const solid = glass(palette, energy, { face: 0.35, rim: 0.6, tint: 0.3 });
+        const tube = glass(palette, energy, { face: 0.06, rim: 0.6, tint: 0.3, cable: true });
 
-        /** Glass tube with its light along `curve`, `from` units along the path. */
-        const cable = (curve: THREE.Curve<THREE.Vector3>, from: number, segments: number) => {
-            const length = curve.getLength();
-            const part = (radius: number, material: THREE.Material, order: number) => {
-                const mesh = new THREE.Mesh(measure(new THREE.TubeGeometry(curve, segments, radius, 12), from, length), material);
-                mesh.renderOrder = order;
-                return mesh;
-            };
-            const group = new THREE.Group();
-            group.add(part(0.3, halo, -2), part(0.06, core, -1), part(0.115, tube, 0));
-            return group;
-        };
-        const straight = (a: number, b: number) => new THREE.LineCurve3(new THREE.Vector3(a, 0, 0), new THREE.Vector3(b, 0, 0));
-
-        side.add(cable(straight(BATTERY_EDGE - 0.05, CONTACTOR.from), -0.05, 1));
-
-        // The blade turns about its battery end, like a knife switch.
-        const blade = cable(straight(0, CONTACTOR.to - CONTACTOR.from), CONTACTOR.from - BATTERY_EDGE, 1);
-        blade.position.x = CONTACTOR.from;
-        this.blades.push(blade);
-        side.add(blade);
-        for (const x of [CONTACTOR.from, CONTACTOR.to]) {
-            const terminal = new THREE.Mesh(new RoundedBoxGeometry(0.1, 0.36, 0.36, 3, 0.04), solid);
-            terminal.position.x = x;
-            side.add(terminal);
-        }
-        const flash = new THREE.Mesh(new THREE.CircleGeometry(0.6, 32), ringGlow(palette, { ...energy, ...this.flash }, 0, 0.2));
-        flash.position.set(CONTACTOR.to, 0, 0.2);
-        side.add(flash);
-
-        const controller = new THREE.Mesh(new RoundedBoxGeometry(CONTROLLER.w, CONTROLLER.h, CONTROLLER.d, 4, 0.07), glass(palette, energy, { face: 0.09, rim: 0.8, tint: 0.4 }));
-        controller.position.x = CONTROLLER.x;
-        side.add(controller);
-        for (const y of [-0.2, -0.12, 0.12, 0.2]) {
-            const fin = new THREE.Mesh(new THREE.BoxGeometry(CONTROLLER.w - 0.12, 0.018, 0.02), solid);
-            fin.position.set(CONTROLLER.x, y, CONTROLLER.d / 2);
-            side.add(fin);
-        }
-
-        side.add(
-            cable(
-                new THREE.CatmullRomCurve3([
-                    new THREE.Vector3(CONTACTOR.to, 0, 0),
-                    new THREE.Vector3(CONTROLLER.x, 0, 0),
-                    new THREE.Vector3(MOTOR_X - MOTOR_RADIUS - 0.05, 0, -0.1),
-                    new THREE.Vector3(MOTOR_X - 0.9, 0, CABLE_BEHIND_Z),
-                    new THREE.Vector3(MOTOR_X, 0, CABLE_BEHIND_Z),
-                ]),
-                CONTACTOR.to - BATTERY_EDGE,
-                48
-            )
+        const { x, y, depth } = CONNECTOR;
+        const start = PANEL_Z + depth;
+        const curve = new THREE.CatmullRomCurve3(
+            [
+                [x, y, start],
+                [x + 0.12, y, start + 0.3],
+                [x + 0.6, y - 0.04, start + 0.42],
+                [1.6, 0.24, 0.3],
+                [2.1, 0.02, 0.04],
+                [MOTOR_X, 0, 0],
+            ].map((p) => new THREE.Vector3(...p)),
+            false,
+            "centripetal"
         );
+        const length = curve.getLength();
+        /** A tube along the power line. */
+        const tubeMesh = (radius: number, material: THREE.Material, order: number) => {
+            const mesh = new THREE.Mesh(measure(new THREE.TubeGeometry(curve, 64, radius, 12), length), material);
+            mesh.renderOrder = order;
+            return mesh;
+        };
+        side.add(tubeMesh(0.09, cableBody(palette, energy), -3), tubeMesh(0.24, halo, -2), tubeMesh(0.05, core, -1), tubeMesh(0.09, tube, 0));
 
         // Reduced motion: a still arrow instead of running pulses.
         const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.26, 20), new THREE.MeshBasicMaterial({ color: palette.glass }));
-        arrow.position.set((CONTACTOR.from + CONTACTOR.to) / 2, 0, 0.2);
+        arrow.position.set(1.2, y + 0.05, 0.55);
         arrow.visible = false;
         this.arrows.push(arrow);
         side.add(arrow);
 
         const { group, rotor } = buildHubMotor(palette, energy);
         group.position.x = MOTOR_X;
-        group.rotation.y = 0.38;
-        side.add(group);
+        group.rotation.y = Math.PI / 2;
+        group.scale.copy(MOTOR_SCALE);
+        const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, ARM_X - MOTOR_X, 12).rotateZ(Math.PI / 2), glass(palette, energy, { face: 0.15, rim: 0.4, tint: 0.2 }));
+        axle.position.x = (MOTOR_X + ARM_X) / 2;
+        side.add(group, axle, buildFrameSide(palette, energyUniforms()));
         return { side, rotor };
     }
 }

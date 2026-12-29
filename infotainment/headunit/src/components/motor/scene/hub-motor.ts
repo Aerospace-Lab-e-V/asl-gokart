@@ -2,7 +2,9 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { coil, glass, ringGlow, type EnergyUniforms, type PathPalette } from "./materials";
 
-export const MOTOR_RADIUS = 1.3;
+const MOTOR_RADIUS = 1.3;
+/** Tyre around the motor; the wheel is 45 cm across. */
+const TYRE = { inner: 1.33, outer: 1.75, half: 0.42, shoulder: 0.16 };
 
 const COILS = 12;
 const MAGNETS = 24;
@@ -34,13 +36,30 @@ const shell = (radius: number, depth: number, material: THREE.Material) => {
     return mesh;
 };
 
+/** Slick tyre, a glass ring with rounded shoulders. */
+function tyre(palette: PathPalette, energy: EnergyUniforms): THREE.Object3D[] {
+    const { inner, outer, half, shoulder } = TYRE;
+    const corner = (z: number, from: number) =>
+        Array.from({ length: 7 }, (_, i) => {
+            const a = from + (i / 6) * (Math.PI / 2);
+            return new THREE.Vector2(outer - shoulder + Math.cos(a) * shoulder, z + Math.sin(a) * shoulder);
+        });
+    const profile = [new THREE.Vector2(inner, -half), ...corner(-half + shoulder, -Math.PI / 2), ...corner(half - shoulder, 0), new THREE.Vector2(inner, half)];
+    // Turned about y and tipped onto the axle, the faces would point inwards.
+    profile.reverse();
+    const rubber = glass(palette, energy, { face: 0.05, rim: 0.4, tint: 0.12, shine: 0.1 });
+    const groove = glass(palette, energy, { face: 0.12, rim: 0.12, tint: 0.12 });
+    const body = new THREE.Mesh(new THREE.LatheGeometry(profile, 72).rotateX(Math.PI / 2), rubber);
+    return [body, ...[-0.18, 0, 0.18].map((z) => wire(outer, groove, z))];
+}
+
 /**
- * Hub motor in clear glass, axle along z. As in the real one the outer ring with its magnets and bolts turns
+ * Hub motor in its tyre, in clear glass, axle along z. As in the real one the outer ring with its magnets and bolts turns
  * (`rotor`), while the coils stand still.
  */
 export function buildHubMotor(palette: PathPalette, energy: EnergyUniforms): { group: THREE.Group; rotor: THREE.Group } {
     const group = new THREE.Group();
-    const clear = glass(palette, energy, { face: 0.05, rim: 0.55, tint: 0.35 });
+    const clear = glass(palette, energy, { face: 0.05, rim: 0.55, tint: 0.35, shine: 0.06 });
     clear.side = THREE.DoubleSide;
     const line = glass(palette, energy, { face: 0.45, rim: 0.3, tint: 0.75 });
     const fine = glass(palette, energy, { face: 0.2, rim: 0.2, tint: 0.75 });
@@ -56,7 +75,7 @@ export function buildHubMotor(palette: PathPalette, energy: EnergyUniforms): { g
         wire(MOTOR_RADIUS, fine, -0.24),
         wire(1.17, line, 0.24),
         wire(1.03, fine, 0.2),
-        around(new RoundedBoxGeometry(0.2, 0.09, 0.38, 2, 0.025), glass(palette, energy, { face: 0.13, rim: 0.4, tint: 0.5 }), MAGNETS, 1.1),
+        around(new RoundedBoxGeometry(0.2, 0.09, 0.38, 2, 0.025), glass(palette, energy, { face: 0.13, rim: 0.4, tint: 0.5, shine: 0.08 }), MAGNETS, 1.1),
         around(new THREE.SphereGeometry(0.034, 10, 8), line, BOLTS, 1.235, 0.25)
     );
 
@@ -70,6 +89,7 @@ export function buildHubMotor(palette: PathPalette, energy: EnergyUniforms): { g
     const hub = new THREE.Mesh(new THREE.RingGeometry(0.13, 0.36, 48), clear);
     hub.position.z = 0.2;
     group.add(
+        ...tyre(palette, energy),
         glow,
         around(coilGeometry, coil(palette, energy), COILS, COIL_RADIUS),
         around(new RoundedBoxGeometry(0.1, 0.27, 0.16, 2, 0.03), clear, COILS, 0.52),
