@@ -1,5 +1,6 @@
 import type { Address, RequestResult } from "@asl-gokart/sero-node";
 import { BATTERY_MAX_VOLTAGE, BATTERY_MIN_VOLTAGE } from "@/data/battery-config";
+import { REVERSE_MAX_KMH } from "@/data/motor-config";
 import { WHEEL_CIRCUMFERENCE_M } from "@/main/derive";
 import { EVENT, METHOD, RC, SERVICE, type Runtime } from "@/main/adapters/sero";
 import { defaultLightsConfig, encodeLightsConfig, type LightsConfig } from "@/main/adapters/lights-config-codec";
@@ -73,8 +74,11 @@ const approach = (v: number, to: number, maxStep: number) => v + clamp(to - v, -
 /** The person driving; the Kart menu (main/dev/kart-menu.ts) tells them to stop. */
 export const mockDriver = { parked: false };
 
-/** Advances the kart by `dt` seconds. A parked kart brakes to a standstill and starts a new lap afterwards. */
-export function step(s: Sim, dt: number, parked = false): void {
+/**
+ * Advances the kart by `dt` seconds. A parked kart brakes to a standstill and starts a new lap afterwards.
+ * Without `powered` (main contactors open) the motors neither drive nor regenerate, so it rolls out.
+ */
+export function step(s: Sim, dt: number, parked = false, powered = true): void {
     s.t = parked ? 0 : (s.t + dt) % LAP_S;
     const target = lapTarget(s.t);
     const v = Math.abs(s.speed);
@@ -91,12 +95,12 @@ export function step(s: Sim, dt: number, parked = false): void {
     s.brake = approach(s.brake, brake, 400 * dt);
 
     // km/h per s: full throttle is 0-80 in about 6 s, top speed about 93.
-    const accel = s.throttle * 0.18 - drag - s.brake * 0.4;
+    const accel = (powered ? s.throttle * 0.18 : 0) - drag - s.brake * 0.4;
     const next = Math.max(0, v + accel * dt);
     s.speed = s.reverse ? -next : next;
 
-    const draw = s.throttle * 1.6;
-    const regen = s.brake * 0.6 * Math.min(1, next / 20);
+    const draw = powered ? s.throttle * 1.6 : 0;
+    const regen = powered ? s.brake * 0.6 * Math.min(1, next / 20) : 0;
     s.current = regen - draw - 1.5;
     s.soc += (s.current * dt * 100) / 3600 / CAPACITY_AH;
     // ponytail: a "charged" pack after every few laps, so the low-SoC states show up during a dev session.
@@ -198,7 +202,8 @@ export class MockRuntime implements Runtime {
     private sentLights = new Map<number, string>();
     private found: ((serviceId: number, address: Address) => void) | null = null;
     private ack: AckHandler | null = null;
-    private relays: [number, number] = [1, 1];
+    /** Main contactors, reverse. */
+    private relays: [number, number] = [1, 0];
     /** Lights the user switched; the turn signals, brake and reverse also follow the driver. */
     private user = { drl: 1, tail: 1, highBeam: 0, hazard: 0, turnLeft: 0, turnRight: 0, brake: 0, reverse: 0 };
     /** zc_lights' stored welcome settings. */
@@ -210,8 +215,11 @@ export class MockRuntime implements Runtime {
         if (this.last !== null && nowMs - this.last < 100) return;
         const dt = this.last === null ? 0 : (nowMs - this.last) / 1000;
         this.last = nowMs;
-        step(this.sim, dt, mockDriver.parked);
         const s = this.sim;
+        const wasReverse = s.reverse;
+        step(s, dt, mockDriver.parked, this.relays[0] === 1);
+        // The driver reverses with the button on the steering wheel, which switches relay 2.
+        if (s.reverse !== wasReverse) this.relays[1] = s.reverse ? 1 : 0;
 
         this.emit(SERVICE.MOTOR, EVENT.motor.TELEMETRY, motorPayload(s, this.relays));
         this.emit(SERVICE.BATTERY, EVENT.battery.VOLTAGE, float(voltage(s)));
@@ -333,11 +341,13 @@ export class MockRuntime implements Runtime {
         return true;
     }
 
-    /** Relay toggles and the zc_lights welcome methods succeed; anything else (e.g. an OTA trigger) is refused. */
+    /** Relays and the zc_lights welcome methods succeed; anything else (e.g. an OTA trigger) is refused. */
     async request(serviceId: number, methodId: number, payload: Buffer = Buffer.alloc(0)): Promise<RequestResult> {
-        const relay = payload[0];
-        if (serviceId === SERVICE.MOTOR && methodId === METHOD.motor.TOGGLE_RELAY && (relay === 0 || relay === 1)) {
-            this.relays[relay] = this.relays[relay] ? 0 : 1;
+        const [relay, on] = payload;
+        if (serviceId === SERVICE.MOTOR && methodId === METHOD.motor.SET_RELAY && (relay === 0 || relay === 1)) {
+            if (relay === 1 && on && !this.relays[1] && Math.abs(this.sim.speed) > REVERSE_MAX_KMH) return refused(RC.E_NOT_OK);
+            this.relays[relay] = on ? 1 : 0;
+            if (relay === 1) this.sim.reverse = on === 1;
             return ok();
         }
         if (serviceId === SERVICE.LIGHTS) return this.lightsRequest(methodId, payload);

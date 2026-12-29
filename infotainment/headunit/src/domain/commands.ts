@@ -20,8 +20,11 @@ export type Command =
     | { type: "lights.setWelcome"; enabled?: boolean; front?: number; rear?: number; ambient?: number }
     /** Colour of one custom-colour animation. */
     | { type: "lights.setAnimationColor"; layer: AnimationLayer; id: number; rgb: Rgb }
-    /** Relay index as the firmware counts: 0 = relay 1, 1 = relay 2. */
-    | { type: "motor.toggleRelay"; relay: 0 | 1 };
+    /**
+     * Relay index as the firmware counts: 0 = relay 1 (main contactors), 1 = relay 2 (reverse input). Sets a state
+     * instead of toggling: the reverse button on the steering wheel switches relay 2 as well.
+     */
+    | { type: "motor.setRelay"; relay: 0 | 1; on: boolean };
 
 export type CommandType = Command["type"];
 

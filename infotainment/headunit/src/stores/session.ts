@@ -1,13 +1,9 @@
 import { create } from "zustand";
-import type { FlowState } from "@/domain/signals";
 import type { DriveStyleId } from "@/pages/drive/styles";
 
 interface SessionState {
     /** Engineering mode. Mirror of main's state; main enforces it on privileged IPC. Written by `services/bridge.ts`. */
     adminMode: boolean;
-    showParticleEffects: boolean;
-    /** Debug: force the particle flow state instead of drive.flow_state. */
-    flowStateOverride: FlowState | null;
     /** Look of the Drive page; back to classic on every start. */
     driveStyle: DriveStyleId;
     /** The drive style picker is shown; opened from the navbar, shown by the Drive page. */
@@ -21,16 +17,12 @@ interface SessionState {
 /** UI state of this run. Lost on restart. */
 export const useSession = create<SessionState>(() => ({
     adminMode: false,
-    showParticleEffects: true,
-    flowStateOverride: null,
     driveStyle: "classic",
     driveStylePickerOpen: false,
     engineeringOffer: null,
     dismissedLinkCode: null,
 }));
 
-export const setShowParticleEffects = (showParticleEffects: boolean) => useSession.setState({ showParticleEffects });
-export const setFlowStateOverride = (flowStateOverride: FlowState | null) => useSession.setState({ flowStateOverride });
 export const setDriveStyle = (driveStyle: DriveStyleId) => useSession.setState({ driveStyle });
 export const setDismissedLinkCode = (dismissedLinkCode: string | null) => useSession.setState({ dismissedLinkCode });
 export const setEngineeringOffer = (engineeringOffer: number | null) => useSession.setState({ engineeringOffer });

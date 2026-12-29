@@ -115,13 +115,26 @@ test("welcome plays only at a standstill, or in admin mode without a speed", asy
     expect(await execute({ type: "lights.welcome" })).toEqual({ ok: false, error: expect.stringMatching(/refused/) });
 });
 
-test("relay toggle is ok only when the ECU returns E_OK", async () => {
+test("a relay is set to a state, ok only when the ECU returns E_OK", async () => {
     mockRuntime.request.mockResolvedValueOnce({ returnCode: 0, payload: Buffer.alloc(0) });
-    expect(await execute({ type: "motor.toggleRelay", relay: 1 })).toEqual({ ok: true });
-    expect(mockRuntime.request).toHaveBeenCalledWith(0x0004, 0x0005, Buffer.from([1]));
+    expect(await execute({ type: "motor.setRelay", relay: 1, on: true })).toEqual({ ok: true });
+    expect(mockRuntime.request).toHaveBeenLastCalledWith(0x0004, 0x0006, Buffer.from([1, 1]));
+
+    mockRuntime.request.mockResolvedValueOnce({ returnCode: 0, payload: Buffer.alloc(0) });
+    expect(await execute({ type: "motor.setRelay", relay: 0, on: false })).toEqual({ ok: true });
+    expect(mockRuntime.request).toHaveBeenLastCalledWith(0x0004, 0x0006, Buffer.from([0, 0]));
 
     mockRuntime.request.mockResolvedValueOnce({ returnCode: 1, payload: Buffer.alloc(0) });
-    expect((await execute({ type: "motor.toggleRelay", relay: 0 })).ok).toBe(false);
+    expect((await execute({ type: "motor.setRelay", relay: 0, on: true })).ok).toBe(false);
+});
+
+test.each([
+    [1, /faster than 3 km\/h/],
+    [3, /zc_motor firmware is too old/],
+    [6, /zc_motor did not answer/],
+])("reverse failing with return code %i says why", async (returnCode, reason) => {
+    mockRuntime.request.mockResolvedValueOnce({ returnCode, payload: Buffer.alloc(0) });
+    expect(await execute({ type: "motor.setRelay", relay: 1, on: true })).toEqual({ ok: false, error: expect.stringMatching(reason) });
 });
 
 test.each([
@@ -136,7 +149,9 @@ test.each([
     [{ type: "lights.setAnimationColor", layer: "rear", id: 1, rgb: [1, 2, 3] }],
     [{ type: "lights.setAnimationColor", layer: "front", id: 0, rgb: [256, 0, 0] }],
     [{ type: "lights.setAnimationColor", layer: "top", id: 0, rgb: [1, 2, 3] }],
-    [{ type: "motor.toggleRelay", relay: 2 }],
+    [{ type: "motor.setRelay", relay: 2, on: true }],
+    [{ type: "motor.setRelay", relay: 0 }],
+    [{ type: "motor.toggleRelay", relay: 0 }],
     [{ type: "nope" }],
     [null],
 ])("rejects bad command %j", async (command) => {
